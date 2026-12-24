@@ -1,0 +1,297 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomIdStr(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMapId(val) {
+      return val is string && val in ['classic', 'beach', 'brownstone', 'highrise'];
+    }
+
+    function isValidRuleset(val) {
+      return val is string && val in ['family', 'experienced'];
+    }
+
+    function isValidDifficulty(val) {
+      return val is string && val in ['recruit', 'veteran', 'heroic'];
+    }
+
+    function isValidPhase(val) {
+      return val is string && val in ['waiting', 'playing', 'finished'];
+    }
+
+    function isValidOutcome(val) {
+      return val == null || (val is string && val in ['won', 'lost']);
+    }
+
+    function isValidMode(val) {
+      return val is string && val in ['solo', 'multiplayer'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'avatar', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'avatar', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 40
+        && data.avatar is string
+        && data.avatar.size() >= 1
+        && data.avatar.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSessionSummary(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'mode', 'mapId', 'ruleset', 'difficulty',
+          'phase', 'outcome', 'turnNumber', 'playerCount', 'rescuedCount',
+          'lostCount', 'damageCount', 'sourceRoomId', 'revision',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'mode', 'mapId', 'ruleset', 'difficulty',
+          'phase', 'outcome', 'turnNumber', 'playerCount', 'rescuedCount',
+          'lostCount', 'damageCount', 'sourceRoomId', 'revision',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 60
+        && isValidMode(data.mode)
+        && isValidMapId(data.mapId)
+        && isValidRuleset(data.ruleset)
+        && isValidDifficulty(data.difficulty)
+        && isValidPhase(data.phase)
+        && isValidOutcome(data.outcome)
+        && data.turnNumber is int && data.turnNumber >= 1 && data.turnNumber <= 9999
+        && data.playerCount is int && data.playerCount >= 0 && data.playerCount <= 6
+        && data.rescuedCount is int && data.rescuedCount >= 0 && data.rescuedCount <= 50
+        && data.lostCount is int && data.lostCount >= 0 && data.lostCount <= 50
+        && data.damageCount is int && data.damageCount >= 0 && data.damageCount <= 999
+        && isValidRoomIdStr(data.sourceRoomId)
+        && data.revision is int && data.revision >= 0 && data.revision <= 1000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBoundedStringList(list, maxLen) {
+      return list is list
+        && list.size() <= maxLen
+        && (list.size() == 0 || list[0] is string);
+    }
+
+    function isValidBoundedIntList(list, maxLen) {
+      return list is list
+        && list.size() <= maxLen
+        && (list.size() == 0 || list[0] is int);
+    }
+
+    function isValidCompactRoom(room) {
+      return room is map
+        && room.keys().hasAll([
+          'id', 'name', 'mode', 'mapId', 'ruleset', 'difficulty', 'phase',
+          'revision', 'players', 'boundaries', 'hazards', 'hotSpots',
+          'hotSpotCap', 'hazmatCells', 'vehicles', 'victims',
+          'currentPlayerIndex', 'turnNumber', 'outcome', 'outcomeReason',
+          'eventLog', 'chatMessages', 'lastExplosionCell', 'lastTurnEffects',
+          'updatedAt'
+        ])
+        && room.keys().hasOnly([
+          'id', 'name', 'mode', 'mapId', 'ruleset', 'difficulty', 'phase',
+          'revision', 'players', 'boundaries', 'hazards', 'hotSpots',
+          'hotSpotCap', 'hotSpotReserve', 'hazmatCells', 'vehicles',
+          'pendingDeckGun', 'victims', 'currentPlayerIndex', 'turnNumber',
+          'turnActionTaken', 'startedOnEngineBay', 'commandApSpentOnCafs',
+          'outcome', 'outcomeReason', 'eventLog', 'chatMessages',
+          'lastExplosionCell', 'lastTurnEffects', 'scenarios',
+          'destroyedElevators', 'hazmatsRetrieved', 'clearedHotSpots',
+          'updatedAt'
+        ])
+        && isValidRoomIdStr(room.id)
+        && room.name is string && room.name.size() >= 1 && room.name.size() <= 60
+        && isValidMode(room.mode)
+        && isValidMapId(room.mapId)
+        && isValidRuleset(room.ruleset)
+        && isValidDifficulty(room.difficulty)
+        && isValidPhase(room.phase)
+        && room.revision is int && room.revision >= 0 && room.revision <= 1000000
+        && room.players is list && room.players.size() <= 6
+        && (room.players.size() == 0 || room.players[0] is map)
+        && room.boundaries is map && room.boundaries.size() <= 200
+        && room.hazards is map && room.hazards.size() <= 100
+        && isValidBoundedIntList(room.hotSpots, 60)
+        && room.hotSpotCap is int && room.hotSpotCap >= 0 && room.hotSpotCap <= 60
+        && (!('hotSpotReserve' in room) || (room.hotSpotReserve is int && room.hotSpotReserve >= 0 && room.hotSpotReserve <= 60))
+        && isValidBoundedIntList(room.hazmatCells, 30)
+        && room.vehicles is map && room.vehicles.size() <= 4
+        && (!('pendingDeckGun' in room) || room.pendingDeckGun == null || (room.pendingDeckGun is map && room.pendingDeckGun.size() <= 20))
+        && room.victims is list && room.victims.size() <= 40
+        && (room.victims.size() == 0 || room.victims[0] is map)
+        && room.currentPlayerIndex is int && room.currentPlayerIndex >= 0 && room.currentPlayerIndex <= 5
+        && room.turnNumber is int && room.turnNumber >= 1 && room.turnNumber <= 9999
+        && (!('turnActionTaken' in room) || room.turnActionTaken is bool)
+        && (!('startedOnEngineBay' in room) || room.startedOnEngineBay is bool)
+        && (!('commandApSpentOnCafs' in room) || (room.commandApSpentOnCafs is int && room.commandApSpentOnCafs >= 0 && room.commandApSpentOnCafs <= 20))
+        && isValidOutcome(room.outcome)
+        && (room.outcomeReason == null || (room.outcomeReason is string && room.outcomeReason.size() <= 240))
+        && room.eventLog is list && room.eventLog.size() <= 80
+        && (room.eventLog.size() == 0 || room.eventLog[0] is map)
+        && room.chatMessages is list && room.chatMessages.size() <= 60
+        && (room.chatMessages.size() == 0 || room.chatMessages[0] is map)
+        && (room.lastExplosionCell == null || room.lastExplosionCell is int)
+        && room.lastTurnEffects is map && room.lastTurnEffects.size() <= 10
+        && room.updatedAt is int
+        && (!('scenarios' in room) || isValidBoundedStringList(room.scenarios, 12))
+        && (!('destroyedElevators' in room) || isValidBoundedIntList(room.destroyedElevators, 12))
+        && (!('hazmatsRetrieved' in room) || (room.hazmatsRetrieved is int && room.hazmatsRetrieved >= 0 && room.hazmatsRetrieved <= 30))
+        && (!('clearedHotSpots' in room) || (room.clearedHotSpots is int && room.clearedHotSpots >= 0 && room.clearedHotSpots <= 60));
+    }
+
+    function isValidSessionSnapshot(data, userId, sessionId) {
+      return data.keys().hasAll(['ownerId', 'sessionId', 'room', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'sessionId', 'room', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.sessionId is string
+        && data.sessionId == sessionId
+        && isValidCompactRoom(data.room)
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatar', 'updatedAt'])
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /sessions/{sessionId} {
+        allow get: if isValidId(userId)
+          && isValidId(sessionId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId)
+          && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(sessionId)
+          && isOwner(userId)
+          && isValidSessionSummary(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId)/state/current);
+        allow update: if isValidId(userId)
+          && isValidId(sessionId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && isValidSessionSummary(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().mode == existing().mode
+          && incoming().sourceRoomId == existing().sourceRoomId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Rename session (allowed on active or finished sessions)
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt'])
+            // Action 2: Sync progress while waiting in lobby (may change settings)
+            || (
+              existing().phase == 'waiting'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'mapId', 'ruleset', 'difficulty', 'phase', 'outcome',
+                'turnNumber', 'playerCount', 'rescuedCount', 'lostCount',
+                'damageCount', 'revision', 'updatedAt'
+              ])
+            )
+            // Action 3: Sync progress while actively playing (cannot revert to waiting)
+            || (
+              existing().phase == 'playing'
+              && incoming().phase in ['playing', 'finished']
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'phase', 'outcome', 'turnNumber', 'playerCount',
+                'rescuedCount', 'lostCount', 'damageCount', 'revision', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(userId)
+          && isValidId(sessionId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        match /state/{stateId} {
+          allow get: if isValidId(userId)
+            && isValidId(sessionId)
+            && stateId == 'current'
+            && isOwner(userId)
+            && existing().ownerId == request.auth.uid;
+          allow list: if false;
+          allow create: if isValidId(userId)
+            && isValidId(sessionId)
+            && stateId == 'current'
+            && isOwner(userId)
+            && isValidSessionSnapshot(incoming(), userId, sessionId)
+            && incoming().updatedAt == request.time
+            && getAfter(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId)).data.ownerId == request.auth.uid;
+          allow update: if isValidId(userId)
+            && isValidId(sessionId)
+            && stateId == 'current'
+            && isOwner(userId)
+            && existing().ownerId == request.auth.uid
+            && isValidSessionSnapshot(incoming(), userId, sessionId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['room', 'updatedAt'])
+            && incoming().ownerId == existing().ownerId
+            && incoming().sessionId == existing().sessionId
+            && incoming().updatedAt == request.time
+            && get(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId)).data.phase != 'finished';
+          allow delete: if isValidId(userId)
+            && isValidId(sessionId)
+            && stateId == 'current'
+            && isOwner(userId)
+            && existing().ownerId == request.auth.uid;
+        }
+      }
+    }
+  }
+}

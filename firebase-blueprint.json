@@ -1,0 +1,192 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private owner profile for a signed-in player's cloud game sessions.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Preferred firefighter display name.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "avatar": {
+          "type": "string",
+          "description": "Relative avatar asset path.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["ownerId", "displayName", "avatar", "createdAt", "updatedAt"]
+    },
+    "GameSessionSummary": {
+      "title": "GameSessionSummary",
+      "description": "Lightweight metadata summary for a saved solo or multiplayer game session.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the session owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "User-editable session title.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["solo", "multiplayer"],
+          "description": "Game mode for the saved session."
+        },
+        "mapId": {
+          "type": "string",
+          "enum": ["classic", "beach", "brownstone", "highrise"],
+          "description": "Map layout identifier."
+        },
+        "ruleset": {
+          "type": "string",
+          "enum": ["family", "experienced"],
+          "description": "Ruleset selected for the match."
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["recruit", "veteran", "heroic"],
+          "description": "Difficulty level selected for the match."
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["waiting", "playing", "finished"],
+          "description": "Lifecycle phase of the session."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["won", "lost", null],
+          "description": "Final game outcome when finished, or null while active."
+        },
+        "turnNumber": {
+          "type": "integer",
+          "description": "Current turn counter."
+        },
+        "playerCount": {
+          "type": "integer",
+          "description": "Number of firefighters in the session (0 to 6)."
+        },
+        "rescuedCount": {
+          "type": "integer",
+          "description": "Number of rescued victims."
+        },
+        "lostCount": {
+          "type": "integer",
+          "description": "Number of lost victims."
+        },
+        "damageCount": {
+          "type": "integer",
+          "description": "Total wall damage markers."
+        },
+        "sourceRoomId": {
+          "type": "string",
+          "description": "Originating solo or multiplayer room identifier.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Monotonic room revision counter."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the session was first saved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the session was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "mode",
+        "mapId",
+        "ruleset",
+        "difficulty",
+        "phase",
+        "outcome",
+        "turnNumber",
+        "playerCount",
+        "rescuedCount",
+        "lostCount",
+        "damageCount",
+        "sourceRoomId",
+        "revision",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GameSessionSnapshot": {
+      "title": "GameSessionSnapshot",
+      "description": "Compact native-map snapshot of the game RoomState stored under a session.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the snapshot owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "Parent session identifier.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "room": {
+          "type": "object",
+          "description": "Compacted RoomState stored as native Firestore maps and bounded lists."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the snapshot was last saved."
+        }
+      },
+      "required": ["ownerId", "sessionId", "room", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only profile document storing display preferences without email PII."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/GameSessionSummary" },
+      "description": "Listable lightweight summary records for a player's saved solo and multiplayer sessions."
+    },
+    "/users/{userId}/sessions/{sessionId}/state/{stateId}": {
+      "schema": { "$ref": "#/entities/GameSessionSnapshot" },
+      "description": "Single compacted RoomState snapshot (stateId='current') loaded on demand when resuming or reviewing."
+    }
+  }
+}
