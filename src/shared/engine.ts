@@ -1318,8 +1318,18 @@ export function getDeckGunBlockReason(state: RoomState, player: Player): string 
     return `Need ${gunCost} AP to fire the Deck Gun.`
   }
   const eng = getEngineSpotConfig(state.vehicles.engineSpot, state.mapId)
-  if (state.players.some((p) => p.location !== -1 && isCellInQuadrant(p.location, eng.quadrant))) {
-    return `Cannot fire while a firefighter is inside ${eng.quadrantLabel}.`
+  const blockingCrew = state.players.filter(
+    (p) => p.location !== -1 && isCellInQuadrant(p.location, eng.quadrant),
+  )
+  if (blockingCrew.length > 0) {
+    const names = blockingCrew.map((p) => p.name)
+    const who =
+      names.length === 1
+        ? `${names[0]} is`
+        : names.length === 2
+          ? `${names[0]} and ${names[1]} are`
+          : `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]} are`
+    return `Cannot fire while ${who} inside ${eng.quadrantLabel}.`
   }
   return null
 }

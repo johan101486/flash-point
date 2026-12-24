@@ -70,6 +70,7 @@ export type PlaybackSpeed = 0.5 | 1 | 2
 export interface StepPlaybackPrefs {
   autoPlay: boolean
   speed: PlaybackSpeed
+  diceAutoDismiss: boolean
 }
 
 export function loadStepPlaybackPrefs(): StepPlaybackPrefs {
@@ -78,15 +79,16 @@ export function loadStepPlaybackPrefs(): StepPlaybackPrefs {
       localStorage.removeItem(LEGACY_STEP_PLAYBACK_KEY)
     }
     const raw = localStorage.getItem(STEP_PLAYBACK_KEY)
-    if (!raw) return { autoPlay: false, speed: 1 }
+    if (!raw) return { autoPlay: false, speed: 1, diceAutoDismiss: false }
     const parsed = JSON.parse(raw) as Partial<StepPlaybackPrefs>
     const speed: PlaybackSpeed = parsed.speed === 0.5 || parsed.speed === 2 ? parsed.speed : 1
     return {
       autoPlay: parsed.autoPlay === true,
       speed,
+      diceAutoDismiss: parsed.diceAutoDismiss === true,
     }
   } catch {
-    return { autoPlay: false, speed: 1 }
+    return { autoPlay: false, speed: 1, diceAutoDismiss: false }
   }
 }
 

@@ -11,6 +11,8 @@ import {
   ShieldAlert,
   SkipForward,
   Sparkles,
+  Timer,
+  TimerOff,
   UserMinus,
   Zap,
 } from 'lucide-react'
@@ -26,14 +28,17 @@ interface StepPlaybackBannerProps {
   isPlaying: boolean
   speed: PlaybackSpeed
   autoPlayEnabled: boolean
+  diceAutoDismiss: boolean
   hasQueuedSequence: boolean
   actorName?: string | null
+  docked?: boolean
   onTogglePlay: () => void
   onPrev: () => void
   onNext: () => void
   onSkip: () => void
   onSpeedChange: (speed: PlaybackSpeed) => void
   onToggleAutoPlay: () => void
+  onToggleDiceAutoDismiss: () => void
   onJumpToQueued: () => void
 }
 
@@ -116,14 +121,17 @@ export default function StepPlaybackBanner({
   isPlaying,
   speed,
   autoPlayEnabled,
+  diceAutoDismiss,
   hasQueuedSequence,
   actorName = null,
+  docked = false,
   onTogglePlay,
   onPrev,
   onNext,
   onSkip,
   onSpeedChange,
   onToggleAutoPlay,
+  onToggleDiceAutoDismiss,
   onJumpToQueued,
 }: StepPlaybackBannerProps) {
   const total = sequence.steps.length
@@ -148,15 +156,19 @@ export default function StepPlaybackBanner({
     <div
       role="region"
       aria-label={isTurnResolution ? 'Fire phase announcement and step playback' : 'Setup phase step playback'}
-      className={`flex flex-col gap-2.5 rounded-lg border px-3.5 py-3 shadow-xl transition-colors ${
-        isExplosiveStep
-          ? 'border-red-400/80 bg-slate-900/96 shadow-red-950/40'
-          : isTurnResolution && summary.hasExplosion
-            ? 'border-red-500/55 bg-slate-900/95'
-            : isTurnResolution
-              ? 'border-amber-400/60 bg-slate-900/95'
-              : 'border-slate-700/90 bg-slate-900/95'
-      }`}
+      className={
+        docked
+          ? 'flex flex-col gap-2 px-3 py-2.5 sm:px-3.5'
+          : `flex flex-col gap-2.5 rounded-lg border px-3.5 py-3 shadow-xl transition-colors ${
+              isExplosiveStep
+                ? 'border-red-400/80 bg-slate-900/96 shadow-red-950/40'
+                : isTurnResolution && summary.hasExplosion
+                  ? 'border-red-500/55 bg-slate-900/95'
+                  : isTurnResolution
+                    ? 'border-amber-400/60 bg-slate-900/95'
+                    : 'border-slate-700/90 bg-slate-900/95'
+            }`
+      }
     >
       {/* Prominent Fire Phase / Setup Phase announcement header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 pb-2">
@@ -327,6 +339,24 @@ export default function StepPlaybackBanner({
             }`}
           >
             Auto: {autoPlayEnabled ? 'On' : 'Off'}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleDiceAutoDismiss}
+            aria-pressed={diceAutoDismiss}
+            title="Dice roll overlay: click to skip by default (Off) or auto-dismiss after 3s (On)"
+            className={`inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-semibold transition-colors whitespace-nowrap ${
+              diceAutoDismiss
+                ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                : 'border-slate-700 bg-slate-800/60 text-slate-300 hover:text-slate-100'
+            }`}
+          >
+            {diceAutoDismiss ? (
+              <Timer className="h-3 w-3" aria-hidden="true" />
+            ) : (
+              <TimerOff className="h-3 w-3" aria-hidden="true" />
+            )}
+            Dice: {diceAutoDismiss ? '3s' : 'Click'}
           </button>
         </div>
       </div>

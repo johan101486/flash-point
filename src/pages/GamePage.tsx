@@ -54,18 +54,22 @@ import HazardTrackerDrawer from '@/components/HazardTrackerDrawer'
 import MapPicker from '@/components/MapPicker'
 import OutcomeModal from '@/components/OutcomeModal'
 import PhaseAnnouncementOverlay, { type PhaseAnnouncement } from '@/components/PhaseAnnouncementOverlay'
-import RoleCard, { RoleCardModal } from '@/components/RoleCard'
+import CrewChangeModal from '@/components/CrewChangeModal'
+import { RoleCardModal } from '@/components/RoleCard'
 import RulesetPicker from '@/components/RulesetPicker'
 import ScenarioPicker from '@/components/ScenarioPicker'
 import SessionsPanel from '@/components/SessionsPanel'
 import SetupPhaseBanner from '@/components/SetupPhaseBanner'
 import StepPlaybackBanner from '@/components/StepPlaybackBanner'
+import TooltipWrapper from '@/components/TooltipWrapper'
+import VehicleRideModal, { type PendingVehicleMove } from '@/components/VehicleRideModal'
 import { TurnHistoryPanel } from '@/components/TurnHistoryDrawer'
 import { useSessions } from '@/contexts/SessionsContext'
 import { playSound } from '@/lib/audio'
 import type { PlaybackSpeed } from '@/lib/storage'
 import { realtimeClient } from '@/lib/wsClient'
 import {
+  AP_COSTS,
   getAmbulanceSpotConfig,
   getAmbulanceSpotsForMap,
   getDifficultyConfig,
@@ -81,7 +85,6 @@ import {
   MAX_PLAYERS,
   MIN_MULTIPLAYER_PLAYERS,
   QUADRANT_BOUNDS,
-  SPECIALIST_ROLES,
   STARTING_AP,
   VICTIM_LABELS,
   WIN_HAZMATS_ARSONIST,
@@ -101,7 +104,10 @@ import {
   getDeckGunApCost,
   getDeckGunBlockReason,
   getDriveVehicleBlockReason,
+  getExtinguishBudget,
   getExtinguishCosts,
+  getMoveApCost,
+  getMoveBudget,
   getPendingVehiclePlacement,
   getPlayerRole,
   isInEngineBay,
@@ -114,7 +120,7 @@ import {
   toStepHighlight,
 } from '@/shared/resolution'
 import { getSoloSeatTakenRoles } from '@/shared/solo'
-import type { GameAction, ResolutionSequence, SpecialistRoleId, VehicleRiderChoice } from '@/shared/types'
+import type { GameAction, ResolutionSequence, SpecialistRoleId } from '@/shared/types'
 import { MAX_NAME_LENGTH } from '@/shared/validation'
 import { store, useAppDispatch, useAppSelector } from '@/store'
 import {
@@ -196,7 +202,7 @@ export default function GamePage({ mode }: GamePageProps) {
   const [showRoleSwap, setShowRoleSwap] = useState(false)
   const [commandTargetId, setCommandTargetId] = useState<string | null>(null)
   const [inspectRole, setInspectRole] = useState<SpecialistRoleId | null>(null)
-  const [riderChoices, setRiderChoices] = useState<Record<string, { riding: boolean; slot: 0 | 1 }>>({})
+  const [pendingVehicleMove, setPendingVehicleMove] = useState<PendingVehicleMove | null>(null)
   const [editingSeatId, setEditingSeatId] = useState<string | null>(null)
   const [rightTab, setRightTab] = useState<'history' | 'legend' | 'chat'>('legend')
   const [rightCollapsed, setRightCollapsed] = useState(false)
@@ -291,8 +297,42 @@ export default function GamePage({ mode }: GamePageProps) {
   const takenRoles = new Set<SpecialistRoleId>(
     (room?.players ?? []).map((p) => getPlayerRole(p)),
   )
+  useEffect(() => {
+    if (
+      showRoleSwap &&
+      (!isExperienced || !isMyTurn || room?.phase !== 'playing' || !inEngineBay || Boolean(crewChangeBlockReason))
+    ) {
+      setShowRoleSwap(false)
+    }
+  }, [showRoleSwap, isExperienced, isMyTurn, room?.phase, inEngineBay, crewChangeBlockReason])
   const activeScenarios = isExperienced ? (room?.scenarios ?? []) : []
   const isHighRise = room?.mapId === 'highrise'
+  const preExtCosts =
+    activePlayer && room
+      ? getExtinguishCosts(room, activePlayer)
+      : { smoke: 1, fireToSmoke: 1, removeFire: 2 }
+  const preExtBudget = activePlayer && room ? getExtinguishBudget(room, activePlayer) : 0
+  const preMoveCost = activePlayer && room ? getMoveApCost(room, activePlayer) : 1
+  const preMoveBudget = activePlayer && room ? getMoveBudget(room, activePlayer) : 0
+  const preScanCost = AP_COSTS.thermalScan
+  const prePendingVehicle =
+    isExperienced && room?.phase === 'playing' ? getPendingVehiclePlacement(room) : null
+  const preCanCheckTurnAp = Boolean(
+    isMyTurn && room?.phase === 'playing' && activePlayer && activePlayer.location !== -1 && !activePlayer.knockedDown,
+  )
+  const isPreEngineer = Boolean(isExperienced && activeRole === 'engineer')
+  const isDouseBlockedByAp = Boolean(isPreEngineer || (preCanCheckTurnAp && preExtBudget < preExtCosts.smoke))
+  const isClearFireBlockedByAp = Boolean(isPreEngineer || (preCanCheckTurnAp && preExtBudget < preExtCosts.removeFire))
+  const isScanBlockedByAp = Boolean(preCanCheckTurnAp && activePlayer && activePlayer.ap < preScanCost)
+  useEffect(() => {
+    if (
+      (boardMode === 'extinguish-1' && isDouseBlockedByAp) ||
+      (boardMode === 'extinguish-2' && isClearFireBlockedByAp) ||
+      (boardMode === 'scan' && isScanBlockedByAp)
+    ) {
+      setBoardMode('auto')
+    }
+  }, [boardMode, isDouseBlockedByAp, isClearFireBlockedByAp, isScanBlockedByAp])
   const standingOnHotSpot = Boolean(
     isExperienced && activePlayer && room && room.hotSpots.includes(activePlayer.location),
   )
@@ -316,40 +356,24 @@ export default function GamePage({ mode }: GamePageProps) {
       ? room.players.filter((p) => p.id !== activePlayer.id && p.location !== -1)
       : []
 
-  const getVehicleRiderState = (
-    vehicle: 'engine' | 'ambulance',
-    playerId: string,
-    defaultSlot: 0 | 1,
-    lockedOn: boolean,
-  ): { riding: boolean; slot: 0 | 1 } => {
-    const saved = riderChoices[`${vehicle}:${playerId}`]
-    const slot = saved?.slot ?? defaultSlot
-    const riding = lockedOn ? true : (saved?.riding ?? true)
-    return { riding, slot }
-  }
-
-  const buildRidersPayload = (
-    vehicle: 'engine' | 'ambulance',
-    cells: readonly [number, number],
-  ): VehicleRiderChoice[] => {
-    if (!room || !activePlayer) return []
-    const payload: VehicleRiderChoice[] = []
-    for (const p of room.players) {
-      const idx = cells.indexOf(p.location)
-      if (idx === -1) continue
-      const lockedOn = vehicle === 'engine' && p.id === activePlayer.id
-      const choice = getVehicleRiderState(vehicle, p.id, idx as 0 | 1, lockedOn)
-      if (choice.riding) payload.push({ playerId: p.id, slot: choice.slot })
-    }
-    return payload
-  }
-
   useEffect(() => {
     setCommandTargetId(null)
     setShowRoleSwap(false)
-    setRiderChoices({})
+    setPendingVehicleMove(null)
     setBoardMode((prev) => (prev === 'scan' || prev === 'deckgun' ? 'auto' : prev))
   }, [room?.currentPlayerIndex, room?.phase, room?.vehicles.engineSpot, room?.vehicles.ambulanceSpot])
+
+  useEffect(() => {
+    if (!pendingVehicleMove) return
+    if (
+      !isMyTurn ||
+      room?.phase !== 'playing' ||
+      !activePlayer ||
+      activePlayer.ap < pendingVehicleMove.cost
+    ) {
+      setPendingVehicleMove(null)
+    }
+  }, [pendingVehicleMove, isMyTurn, room?.phase, activePlayer])
 
   // Keep Setup Phase hidden by default on fresh games; players open it via Replay Setup
   useEffect(() => {
@@ -612,21 +636,6 @@ export default function GamePage({ mode }: GamePageProps) {
     }
   }
 
-  // Auto-play timer for stepping through active sequence
-  useEffect(() => {
-    if (!activeSequence || !isStepPlaying) return
-    const delayMs =
-      stepPlaybackPrefs.speed === 0.5 ? 2000 : stepPlaybackPrefs.speed === 2 ? 600 : 1200
-    const timer = window.setTimeout(() => {
-      if (stepIndex < activeSequence.steps.length - 1) {
-        setStepIndex((idx) => idx + 1)
-      } else {
-        finishActiveSequence()
-      }
-    }, delayMs)
-    return () => window.clearTimeout(timer)
-  }, [activeSequence, isStepPlaying, stepIndex, stepPlaybackPrefs.speed, queuedSequence]) // eslint-disable-line react-hooks/exhaustive-deps
-
   const handleReplaySetup = () => {
     if (!room?.setupSteps || room.setupSteps.steps.length === 0) return
     isReplayRef.current = true
@@ -675,6 +684,15 @@ export default function GamePage({ mode }: GamePageProps) {
     }
   }
 
+  const handleToggleDiceAutoDismiss = () => {
+    dispatch(
+      setStepPlaybackPrefs({
+        ...stepPlaybackPrefs,
+        diceAutoDismiss: !stepPlaybackPrefs.diceAutoDismiss,
+      }),
+    )
+  }
+
   const handleJumpToQueued = () => {
     if (!queuedSequence) return
     const nextSeq = queuedSequence
@@ -704,6 +722,30 @@ export default function GamePage({ mode }: GamePageProps) {
   useEffect(() => {
     setDismissedRollKey(null)
   }, [activeSequence?.id, stepIndex])
+
+  // Auto-play timer for stepping through active sequence (pauses while waiting for manual dice click)
+  useEffect(() => {
+    if (!activeSequence || !isStepPlaying) return
+    if (isDiceRollVisible && !stepPlaybackPrefs.diceAutoDismiss) return
+    const delayMs =
+      stepPlaybackPrefs.speed === 0.5 ? 2000 : stepPlaybackPrefs.speed === 2 ? 600 : 1200
+    const timer = window.setTimeout(() => {
+      if (stepIndex < activeSequence.steps.length - 1) {
+        setStepIndex((idx) => idx + 1)
+      } else {
+        finishActiveSequence()
+      }
+    }, delayMs)
+    return () => window.clearTimeout(timer)
+  }, [
+    activeSequence,
+    isStepPlaying,
+    stepIndex,
+    stepPlaybackPrefs.speed,
+    stepPlaybackPrefs.diceAutoDismiss,
+    isDiceRollVisible,
+    queuedSequence,
+  ]) // eslint-disable-line react-hooks/exhaustive-deps
   const hazardRiskLevel = useMemo(
     () => (room ? analyzeHazardRisk(room).riskLevel : 'low'),
     [room],
@@ -764,10 +806,10 @@ export default function GamePage({ mode }: GamePageProps) {
         setBoardMode('auto')
       } else if (e.key === '2') {
         e.preventDefault()
-        setBoardMode('extinguish-1')
+        if (!isDouseBlockedByAp) setBoardMode('extinguish-1')
       } else if (e.key === '3') {
         e.preventDefault()
-        setBoardMode('extinguish-2')
+        if (!isClearFireBlockedByAp) setBoardMode('extinguish-2')
       } else if ((e.key === 'z' || e.key === 'Z') && isMyTurn && undoCount > 0 && !isStepping) {
         e.preventDefault()
         handleAction({ type: 'UNDO_ACTION' })
@@ -915,25 +957,11 @@ export default function GamePage({ mode }: GamePageProps) {
       inEngineBay &&
       !crewChangeBlockReason,
   )
-  const hasInlineUnitActions = Boolean(
-    (carriedVictim && activePlayer) ||
-      (!carriedVictim && standingPickableVictim && activePlayer && !activePlayer.carriedHazmat) ||
-      (isExperienced && ledVictim && activePlayer) ||
-      (isExperienced && !ledVictim && standingLeadableVictim && activePlayer) ||
-      (isExperienced && activeRole === 'paramedic' && standingTreatableVictim && activePlayer) ||
-      (isExperienced && activePlayer && (standingHazmat || activePlayer.carriedHazmat)) ||
-      (isExperienced && activeRole === 'hazmat' && standingHazmat && activePlayer) ||
-      (isExperienced && activeRole === 'engineer' && standingOnHotSpot && activePlayer) ||
-      treatableTeammates.length > 0 ||
-      (inEngineBay && activePlayer),
-  )
   const hasContextualRow = Boolean(
     hasDeckGunBanner ||
       canDriveEngineHere ||
       canRadioAmbulanceHere ||
-      hasCommandRow ||
-      hasSwapPanel ||
-      hasInlineUnitActions,
+      hasCommandRow,
   )
 
   const sharedOverlays = (
@@ -963,6 +991,45 @@ export default function GamePage({ mode }: GamePageProps) {
       )}
 
       <RoleCardModal role={inspectRole} onClose={() => setInspectRole(null)} />
+
+      {activePlayer && (
+        <CrewChangeModal
+          open={hasSwapPanel}
+          currentRole={getPlayerRole(activePlayer)}
+          currentAp={activePlayer.ap}
+          takenRoles={takenRoles}
+          blockReason={crewChangeBlockReason}
+          onSelect={(role) => {
+            handleAction({ type: 'SWAP_ROLE', role })
+            setShowRoleSwap(false)
+          }}
+          onClose={() => setShowRoleSwap(false)}
+        />
+      )}
+
+      {activePlayer && (
+        <VehicleRideModal
+          pending={pendingVehicleMove}
+          occupants={
+            pendingVehicleMove
+              ? room.players.filter((p) => pendingVehicleMove.cells.includes(p.location))
+              : []
+          }
+          activePlayerId={activePlayer.id}
+          victims={room.victims}
+          onConfirm={(riders) => {
+            if (!pendingVehicleMove) return
+            handleAction({
+              type: 'DRIVE_VEHICLE',
+              vehicle: pendingVehicleMove.vehicle,
+              spot: pendingVehicleMove.spot,
+              riders,
+            })
+            setPendingVehicleMove(null)
+          }}
+          onCancel={() => setPendingVehicleMove(null)}
+        />
+      )}
     </>
   )
 
@@ -1928,90 +1995,8 @@ export default function GamePage({ mode }: GamePageProps) {
 
         {/* Center: Board Stage + Floating Playback Overlays + Anchored Bottom Command Card */}
         <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5">
-          {/* Interactive Board Stage with floating banners */}
+          {/* Interactive Board Stage — 100% unobstructed */}
           <div className="relative isolate flex min-h-[340px] flex-1 items-center justify-center xl:min-h-0">
-            {activeSequence && activeStep ? (
-              activeSequence.kind === 'setup' ? (
-                <div className="pointer-events-none absolute top-2 right-2 left-2 z-50 mx-auto max-w-[680px]">
-                  <div className="pointer-events-auto">
-                    <SetupPhaseBanner
-                      sequence={activeSequence}
-                      step={activeStep}
-                      stepIndex={stepIndex}
-                      isPlaying={isStepPlaying}
-                      onPrev={() => {
-                        setDismissedRollKey(null)
-                        setStepIndex((idx) => Math.max(0, idx - 1))
-                      }}
-                      onTogglePlay={() => setIsStepPlaying((p) => !p)}
-                      onNext={() => {
-                        setDismissedRollKey(null)
-                        if (stepIndex < activeSequence.steps.length - 1) {
-                          setStepIndex((idx) => idx + 1)
-                        } else {
-                          finishActiveSequence()
-                        }
-                      }}
-                      onSkip={() => {
-                        setDismissedRollKey(null)
-                        finishActiveSequence()
-                      }}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="pointer-events-none absolute top-2 right-2 left-2 z-50 mx-auto max-w-[760px]">
-                  <div className="pointer-events-auto shadow-[0_18px_45px_rgba(0,0,0,0.75)]">
-                    <StepPlaybackBanner
-                      sequence={activeSequence}
-                      step={activeStep}
-                      stepIndex={stepIndex}
-                      isPlaying={isStepPlaying}
-                      speed={stepPlaybackPrefs.speed}
-                      autoPlayEnabled={stepPlaybackPrefs.autoPlay}
-                      hasQueuedSequence={Boolean(queuedSequence)}
-                      actorName={getFirePhaseActor(activeSequence)}
-                      onTogglePlay={() => setIsStepPlaying((p) => !p)}
-                      onPrev={() => {
-                        setDismissedRollKey(null)
-                        setStepIndex((idx) => Math.max(0, idx - 1))
-                      }}
-                      onNext={() => {
-                        setDismissedRollKey(null)
-                        if (stepIndex < activeSequence.steps.length - 1) {
-                          setStepIndex((idx) => idx + 1)
-                        } else {
-                          finishActiveSequence()
-                        }
-                      }}
-                      onSkip={() => {
-                        setDismissedRollKey(null)
-                        finishActiveSequence()
-                      }}
-                      onSpeedChange={handleStepSpeedChange}
-                      onToggleAutoPlay={handleToggleAutoPlay}
-                      onJumpToQueued={handleJumpToQueued}
-                    />
-                  </div>
-                </div>
-              )
-            ) : (
-              lastFirePhase &&
-              recapDismissedForId !== lastFirePhase.id && (
-                <div className="pointer-events-none absolute top-2 right-2 left-2 z-50 mx-auto max-w-[760px]">
-                  <div className="pointer-events-auto shadow-[0_12px_32px_rgba(0,0,0,0.68)]">
-                    <FirePhaseRecapBanner
-                      sequence={lastFirePhase}
-                      actorName={getFirePhaseActor(lastFirePhase)}
-                      onReplay={handleReplayLastFirePhase}
-                      onDismiss={() => setRecapDismissedForId(lastFirePhase.id)}
-                      onHoverCells={setRecapFocusCells}
-                    />
-                  </div>
-                </div>
-              )
-            )}
-
             <div
               className={`relative z-0 flex h-full min-h-0 w-full items-center justify-center ${
                 isShaking ? 'animate-board-shake' : ''
@@ -2041,6 +2026,8 @@ export default function GamePage({ mode }: GamePageProps) {
                 <DiceRollOverlay
                   key={activeDiceRoll.key}
                   info={activeDiceRoll}
+                  autoDismiss={stepPlaybackPrefs.diceAutoDismiss}
+                  onToggleAutoDismiss={handleToggleDiceAutoDismiss}
                   onDismiss={() => setDismissedRollKey(activeDiceRoll.key)}
                 />
               )}
@@ -2051,12 +2038,86 @@ export default function GamePage({ mode }: GamePageProps) {
             </div>
           </div>
 
-          {/* Anchored Bottom Command Card */}
-          <div className="shrink-0 overflow-hidden rounded-lg border border-[#2A323D] bg-[#161B22]/96 shadow-[0_12px_32px_rgba(0,0,0,0.55)]">
+          {/* Anchored Bottom Command Card (swaps cleanly to Playback Controls during Setup/Fire Phase) */}
+          <div
+            className={`shrink-0 overflow-hidden rounded-lg border bg-[#161B22]/96 shadow-[0_12px_32px_rgba(0,0,0,0.55)] transition-colors ${
+              activeStep &&
+              (activeStep.phase === 'explosion' ||
+                activeStep.phase === 'setup_explosion' ||
+                activeStep.phase === 'hazmat_blast' ||
+                activeStep.phase === 'elevator_destroyed')
+                ? 'border-red-500/75'
+                : activeSequence && activeStep
+                  ? 'border-[#F59E0B]/60'
+                  : 'border-[#2A323D]'
+            }`}
+          >
             <div className="cmd-hazard-stripe-h h-1 w-full opacity-90" aria-hidden="true" />
 
+            {activeSequence && activeStep ? (
+              activeSequence.kind === 'setup' ? (
+                <SetupPhaseBanner
+                  docked
+                  sequence={activeSequence}
+                  step={activeStep}
+                  stepIndex={stepIndex}
+                  isPlaying={isStepPlaying}
+                  onPrev={() => {
+                    setDismissedRollKey(null)
+                    setStepIndex((idx) => Math.max(0, idx - 1))
+                  }}
+                  onTogglePlay={() => setIsStepPlaying((p) => !p)}
+                  onNext={() => {
+                    setDismissedRollKey(null)
+                    if (stepIndex < activeSequence.steps.length - 1) {
+                      setStepIndex((idx) => idx + 1)
+                    } else {
+                      finishActiveSequence()
+                    }
+                  }}
+                  onSkip={() => {
+                    setDismissedRollKey(null)
+                    finishActiveSequence()
+                  }}
+                />
+              ) : (
+                <StepPlaybackBanner
+                  docked
+                  sequence={activeSequence}
+                  step={activeStep}
+                  stepIndex={stepIndex}
+                  isPlaying={isStepPlaying}
+                  speed={stepPlaybackPrefs.speed}
+                  autoPlayEnabled={stepPlaybackPrefs.autoPlay}
+                  diceAutoDismiss={stepPlaybackPrefs.diceAutoDismiss}
+                  hasQueuedSequence={Boolean(queuedSequence)}
+                  actorName={getFirePhaseActor(activeSequence)}
+                  onTogglePlay={() => setIsStepPlaying((p) => !p)}
+                  onPrev={() => {
+                    setDismissedRollKey(null)
+                    setStepIndex((idx) => Math.max(0, idx - 1))
+                  }}
+                  onNext={() => {
+                    setDismissedRollKey(null)
+                    if (stepIndex < activeSequence.steps.length - 1) {
+                      setStepIndex((idx) => idx + 1)
+                    } else {
+                      finishActiveSequence()
+                    }
+                  }}
+                  onSkip={() => {
+                    setDismissedRollKey(null)
+                    finishActiveSequence()
+                  }}
+                  onSpeedChange={handleStepSpeedChange}
+                  onToggleAutoPlay={handleToggleAutoPlay}
+                  onToggleDiceAutoDismiss={handleToggleDiceAutoDismiss}
+                  onJumpToQueued={handleJumpToQueued}
+                />
+              )
+            ) : (
             <div className="flex flex-col gap-2 px-3 py-2.5 sm:px-3.5">
-              {/* Turn status line */}
+              {/* Turn status line (with docked compact Fire Phase Recap) */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                   {activePlayer && (
@@ -2099,10 +2160,21 @@ export default function GamePage({ mode }: GamePageProps) {
                   )}
                 </div>
 
-                {!pendingVehicle && isMyTurn && !activePlayer?.knockedDown && !isEngineer && (
-                  <span className="hidden text-[11px] text-slate-400 lg:inline">
-                    Click walls to chop · doors to toggle · victims to carry
-                  </span>
+                {lastFirePhase && recapDismissedForId !== lastFirePhase.id ? (
+                  <FirePhaseRecapBanner
+                    compact
+                    sequence={lastFirePhase}
+                    actorName={getFirePhaseActor(lastFirePhase)}
+                    onReplay={handleReplayLastFirePhase}
+                    onDismiss={() => setRecapDismissedForId(lastFirePhase.id)}
+                    onHoverCells={setRecapFocusCells}
+                  />
+                ) : (
+                  !pendingVehicle && isMyTurn && !activePlayer?.knockedDown && !isEngineer && (
+                    <span className="hidden text-[11px] text-slate-400 lg:inline">
+                      Click walls to chop · doors to toggle · victims to carry
+                    </span>
+                  )
                 )}
               </div>
 
@@ -2180,6 +2252,7 @@ export default function GamePage({ mode }: GamePageProps) {
                     const mapEngineSpots = getEngineSpotsForMap(room.mapId)
                     const engCells = getEngineSpotConfig(activeEngineSpot, room.mapId).cells
                     const engOccupants = room.players.filter((p) => engCells.includes(p.location))
+                    const hasOptionalPassenger = engOccupants.some((p) => p.id !== activePlayer.id)
                     return (
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-300">
@@ -2194,62 +2267,37 @@ export default function GamePage({ mode }: GamePageProps) {
                               key={spot.id}
                               type="button"
                               disabled={activePlayer.ap < cost}
-                              onClick={() =>
-                                handleAction({
-                                  type: 'DRIVE_VEHICLE',
-                                  vehicle: 'engine',
-                                  spot: spot.id,
-                                  riders: buildRidersPayload('engine', engCells),
-                                })
-                              }
+                              onClick={() => {
+                                if (hasOptionalPassenger) {
+                                  setPendingVehicleMove({
+                                    vehicle: 'engine',
+                                    spot: spot.id,
+                                    spotLabel: spot.shortLabel,
+                                    cost,
+                                    currentSpot: activeEngineSpot,
+                                    cells: engCells,
+                                  })
+                                } else {
+                                  const driverSlot = Math.max(0, engCells.indexOf(activePlayer.location)) as 0 | 1
+                                  handleAction({
+                                    type: 'DRIVE_VEHICLE',
+                                    vehicle: 'engine',
+                                    spot: spot.id,
+                                    riders: [{ playerId: activePlayer.id, slot: driverSlot }],
+                                  })
+                                }
+                              }}
                               className="rounded border border-red-400/50 bg-red-500/15 px-2 py-0.5 text-[11px] font-medium text-red-100 hover:bg-red-500/25 disabled:opacity-40 tabular-nums"
                             >
                               {spot.shortLabel} ({cost} AP)
                             </button>
                           )
                         })}
-                        {engOccupants.map((occ) => {
-                          const lockedOn = occ.id === activePlayer.id
-                          const defaultSlot = engCells.indexOf(occ.location) as 0 | 1
-                          const st = getVehicleRiderState('engine', occ.id, defaultSlot, lockedOn)
-                          return (
-                            <span
-                              key={`eng-rider-${occ.id}`}
-                              className="inline-flex items-center gap-1 rounded border border-[#2A323D] bg-[#161B22] px-1.5 py-0.5 text-[10px] text-slate-200"
-                            >
-                              <label className="inline-flex cursor-pointer items-center gap-1">
-                                <input
-                                  type="checkbox"
-                                  checked={st.riding}
-                                  disabled={lockedOn}
-                                  onChange={(e) =>
-                                    setRiderChoices((prev) => ({
-                                      ...prev,
-                                      [`engine:${occ.id}`]: { riding: e.target.checked, slot: st.slot },
-                                    }))
-                                  }
-                                  className="accent-red-400"
-                                />
-                                <span>{occ.name}</span>
-                              </label>
-                              {st.riding && (
-                                <button
-                                  type="button"
-                                  title="Choose destination bay space (A or B)"
-                                  onClick={() =>
-                                    setRiderChoices((prev) => ({
-                                      ...prev,
-                                      [`engine:${occ.id}`]: { riding: true, slot: st.slot === 0 ? 1 : 0 },
-                                    }))
-                                  }
-                                  className="rounded border border-red-400/50 bg-red-500/20 px-1 font-mono text-[9px] font-bold text-red-100 hover:bg-red-500/35"
-                                >
-                                  {st.slot === 0 ? 'A' : 'B'}
-                                </button>
-                              )}
-                            </span>
-                          )
-                        })}
+                        {hasOptionalPassenger && (
+                          <span className="text-[10px] text-slate-400">
+                            ({engOccupants.length} on bay)
+                          </span>
+                        )}
                       </div>
                     )
                   })()}
@@ -2259,6 +2307,7 @@ export default function GamePage({ mode }: GamePageProps) {
                     const mapAmbulanceSpots = getAmbulanceSpotsForMap(room.mapId)
                     const ambCells = getAmbulanceSpotConfig(activeAmbulanceSpot, room.mapId).cells
                     const ambOccupants = room.players.filter((p) => ambCells.includes(p.location))
+                    const hasOptionalRider = ambOccupants.length > 0
                     return (
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300">
@@ -2273,60 +2322,36 @@ export default function GamePage({ mode }: GamePageProps) {
                               key={spot.id}
                               type="button"
                               disabled={activePlayer.ap < cost}
-                              onClick={() =>
-                                handleAction({
-                                  type: 'DRIVE_VEHICLE',
-                                  vehicle: 'ambulance',
-                                  spot: spot.id,
-                                  riders: buildRidersPayload('ambulance', ambCells),
-                                })
-                              }
+                              onClick={() => {
+                                if (hasOptionalRider) {
+                                  setPendingVehicleMove({
+                                    vehicle: 'ambulance',
+                                    spot: spot.id,
+                                    spotLabel: spot.shortLabel,
+                                    cost,
+                                    currentSpot: activeAmbulanceSpot,
+                                    cells: ambCells,
+                                  })
+                                } else {
+                                  handleAction({
+                                    type: 'DRIVE_VEHICLE',
+                                    vehicle: 'ambulance',
+                                    spot: spot.id,
+                                    riders: [],
+                                  })
+                                }
+                              }}
                               className="rounded border border-sky-400/50 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-100 hover:bg-sky-500/25 disabled:opacity-40 tabular-nums"
                             >
                               {spot.shortLabel} ({cost} AP)
                             </button>
                           )
                         })}
-                        {ambOccupants.map((occ) => {
-                          const defaultSlot = ambCells.indexOf(occ.location) as 0 | 1
-                          const st = getVehicleRiderState('ambulance', occ.id, defaultSlot, false)
-                          return (
-                            <span
-                              key={`amb-rider-${occ.id}`}
-                              className="inline-flex items-center gap-1 rounded border border-[#2A323D] bg-[#161B22] px-1.5 py-0.5 text-[10px] text-slate-200"
-                            >
-                              <label className="inline-flex cursor-pointer items-center gap-1">
-                                <input
-                                  type="checkbox"
-                                  checked={st.riding}
-                                  onChange={(e) =>
-                                    setRiderChoices((prev) => ({
-                                      ...prev,
-                                      [`ambulance:${occ.id}`]: { riding: e.target.checked, slot: st.slot },
-                                    }))
-                                  }
-                                  className="accent-sky-400"
-                                />
-                                <span>{occ.name}</span>
-                              </label>
-                              {st.riding && (
-                                <button
-                                  type="button"
-                                  title="Choose destination bay space (A or B)"
-                                  onClick={() =>
-                                    setRiderChoices((prev) => ({
-                                      ...prev,
-                                      [`ambulance:${occ.id}`]: { riding: true, slot: st.slot === 0 ? 1 : 0 },
-                                    }))
-                                  }
-                                  className="rounded border border-sky-400/50 bg-sky-500/20 px-1 font-mono text-[9px] font-bold text-sky-100 hover:bg-sky-500/35"
-                                >
-                                  {st.slot === 0 ? 'A' : 'B'}
-                                </button>
-                              )}
-                            </span>
-                          )
-                        })}
+                        {hasOptionalRider && (
+                          <span className="text-[10px] text-slate-400">
+                            ({ambOccupants.length} on bay)
+                          </span>
+                        )}
                       </div>
                     )
                   })()}
@@ -2364,171 +2389,6 @@ export default function GamePage({ mode }: GamePageProps) {
                       })}
                     </div>
                   )}
-
-                  {/* Inline unit actions (Carry/Lead/Treat/Hazmat/Clear Hot Spot/Swap Role) */}
-                  {carriedVictim && activePlayer && (
-                    <button
-                      type="button"
-                      disabled={!isMyTurn || room.phase !== 'playing'}
-                      onClick={() => handleAction({ type: 'TOGGLE_CARRY_VICTIM', victimId: carriedVictim.id })}
-                      className="inline-flex items-center gap-1 rounded border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 transition-colors hover:bg-emerald-500/30 whitespace-nowrap disabled:opacity-40"
-                    >
-                      <Hand className="h-3.5 w-3.5" aria-hidden="true" />
-                      Drop {VICTIM_LABELS[carriedVictim.kind]}
-                    </button>
-                  )}
-
-                  {!carriedVictim && standingPickableVictim && activePlayer && !activePlayer.carriedHazmat && (
-                    <button
-                      type="button"
-                      disabled={!isMyTurn || room.phase !== 'playing'}
-                      onClick={() => handleAction({ type: 'TOGGLE_CARRY_VICTIM', victimId: standingPickableVictim.id })}
-                      className="inline-flex items-center gap-1 rounded bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 transition-colors hover:bg-emerald-400 whitespace-nowrap disabled:opacity-40"
-                    >
-                      <Hand className="h-3.5 w-3.5" aria-hidden="true" />
-                      Pick Up {VICTIM_LABELS[standingPickableVictim.kind]}
-                    </button>
-                  )}
-
-                  {isExperienced && ledVictim && activePlayer && (
-                    <button
-                      type="button"
-                      disabled={!isMyTurn || room.phase !== 'playing'}
-                      onClick={() => handleAction({ type: 'TOGGLE_LEAD_VICTIM', victimId: ledVictim.id })}
-                      className="inline-flex items-center gap-1 rounded border border-teal-300/60 bg-teal-500/20 px-2.5 py-1 text-[11px] font-semibold text-teal-100 transition-colors hover:bg-teal-500/30 whitespace-nowrap disabled:opacity-40"
-                    >
-                      <HeartHandshake className="h-3.5 w-3.5" aria-hidden="true" />
-                      Stop Leading {VICTIM_LABELS[ledVictim.kind]}
-                    </button>
-                  )}
-
-                  {isExperienced && !ledVictim && standingLeadableVictim && activePlayer && (
-                    <button
-                      type="button"
-                      disabled={!isMyTurn || room.phase !== 'playing'}
-                      onClick={() => handleAction({ type: 'TOGGLE_LEAD_VICTIM', victimId: standingLeadableVictim.id })}
-                      className="inline-flex items-center gap-1 rounded border border-teal-300/70 bg-teal-500/25 px-2.5 py-1 text-[11px] font-semibold text-teal-100 transition-colors hover:bg-teal-500/35 whitespace-nowrap disabled:opacity-40"
-                    >
-                      <HeartHandshake className="h-3.5 w-3.5" aria-hidden="true" />
-                      Lead Treated (Free)
-                    </button>
-                  )}
-
-                  {isExperienced && activeRole === 'paramedic' && standingTreatableVictim && activePlayer && (
-                    <button
-                      type="button"
-                      disabled={!isMyTurn || room.phase !== 'playing' || activePlayer.ap < 1}
-                      onClick={() => handleAction({ type: 'TREAT_VICTIM', victimId: standingTreatableVictim.id })}
-                      className="inline-flex items-center gap-1 rounded border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 transition-colors hover:bg-emerald-500/30 whitespace-nowrap disabled:opacity-40"
-                    >
-                      <HeartPulse className="h-3.5 w-3.5" aria-hidden="true" />
-                      Treat 1 AP
-                    </button>
-                  )}
-
-                  {isExperienced && activePlayer && (standingHazmat || activePlayer.carriedHazmat) && (
-                    <button
-                      type="button"
-                      disabled={!isMyTurn || room.phase !== 'playing'}
-                      onClick={() => handleAction({ type: 'TOGGLE_CARRY_HAZMAT' })}
-                      className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap disabled:opacity-40 ${
-                        activePlayer.carriedHazmat
-                          ? 'border border-amber-400/60 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30'
-                          : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
-                      }`}
-                    >
-                      <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                      {activePlayer.carriedHazmat ? 'Drop Hazmat' : 'Pick Up Hazmat'}
-                    </button>
-                  )}
-
-                  {isExperienced && activeRole === 'hazmat' && standingHazmat && activePlayer && (
-                    <button
-                      type="button"
-                      disabled={!isMyTurn || room.phase !== 'playing' || activePlayer.ap < 2}
-                      onClick={() => handleAction({ type: 'DEFUSE_HAZMAT', location: activePlayer.location })}
-                      className="inline-flex items-center gap-1 rounded border border-amber-300/70 bg-amber-500/25 px-2.5 py-1 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-amber-500/35 whitespace-nowrap disabled:opacity-40"
-                    >
-                      <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                      Defuse 2 AP
-                    </button>
-                  )}
-
-                  {isExperienced && activeRole === 'engineer' && standingOnHotSpot && activePlayer && (
-                    <button
-                      type="button"
-                      disabled={!isMyTurn || room.phase !== 'playing' || !canClearHere}
-                      title={clearHotSpotBlockReason ?? 'Return this Hot Spot marker to supply (1 AP)'}
-                      onClick={() => handleAction({ type: 'CLEAR_HOT_SPOT' })}
-                      className="inline-flex items-center gap-1 rounded border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 transition-colors hover:bg-emerald-500/30 whitespace-nowrap disabled:opacity-40"
-                    >
-                      <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
-                      Clear Hot Spot (1 AP)
-                    </button>
-                  )}
-
-                  {treatableTeammates.map((mate) => (
-                    <button
-                      key={`treat-${mate.id}`}
-                      type="button"
-                      disabled={!isMyTurn || room.phase !== 'playing'}
-                      onClick={() => handleAction({ type: 'TREAT_PLAYER', targetPlayerId: mate.id })}
-                      className="inline-flex items-center gap-1 rounded border border-emerald-300/70 bg-emerald-500/25 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 transition-colors hover:bg-emerald-500/35 whitespace-nowrap disabled:opacity-40"
-                    >
-                      <HeartPulse className="h-3.5 w-3.5" aria-hidden="true" />
-                      Treat {mate.name}
-                    </button>
-                  ))}
-
-                  {inEngineBay && activePlayer && (
-                    <button
-                      type="button"
-                      disabled={!isMyTurn || room.phase !== 'playing' || Boolean(crewChangeBlockReason)}
-                      title={crewChangeBlockReason ?? 'Crew Change: swap role as your first action of the turn (2 AP)'}
-                      onClick={() => setShowRoleSwap((v) => !v)}
-                      className="inline-flex items-center gap-1 rounded border border-red-400/60 bg-red-500/15 px-2.5 py-1 text-[11px] font-medium text-red-100 transition-colors hover:bg-red-500/25 whitespace-nowrap disabled:opacity-40"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                      Swap Role (2 AP)
-                    </button>
-                  )}
-
-                  {/* Inline Crew Change grid */}
-                  {hasSwapPanel && activePlayer && (
-                    <div className="mt-1 w-full border-t border-[#2A323D] pt-2">
-                      <div className="mb-1.5 flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-amber-200">
-                          Crew Change at Fire Engine (2 AP · 1st action)
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setShowRoleSwap(false)}
-                          className="text-[11px] text-slate-400 hover:text-slate-200"
-                        >
-                          Close
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                        {Object.values(SPECIALIST_ROLES).map((cfg) => {
-                          const taken = takenRoles.has(cfg.id)
-                          return (
-                            <RoleCard
-                              key={cfg.id}
-                              role={cfg.id}
-                              compact
-                              selected={activeRole === cfg.id}
-                              disabled={taken || activePlayer.ap < 2}
-                              badgeText={taken ? 'In use' : undefined}
-                              onClick={() => {
-                                handleAction({ type: 'SWAP_ROLE', role: cfg.id })
-                                setShowRoleSwap(false)
-                              }}
-                            />
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -2539,137 +2399,409 @@ export default function GamePage({ mode }: GamePageProps) {
                   aria-label="Action buttons"
                   className="flex flex-wrap items-center gap-1.5"
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBoardMode('auto')
-                      setCommandTargetId(null)
-                    }}
-                    title="Move / Smart mode (Key: 1)"
-                    className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-3 font-display text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 ${
-                      boardMode === 'auto'
-                        ? 'border-[#F59E0B] bg-[#F59E0B] text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.3)]'
-                        : 'border-[#2A323D] bg-[#0F1319] text-slate-200 hover:border-slate-500 hover:bg-[#1E2530]'
-                    }`}
-                  >
-                    <Footprints className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>Move</span>
-                    <ApPips
-                      filled={1}
-                      tone={boardMode === 'auto' ? 'dark' : 'amber'}
-                      size="xs"
-                      label="Cost: 1 AP"
-                      className="ml-0.5"
-                    />
-                  </button>
+                  {(() => {
+                    const isCarryingHeavy = Boolean(
+                      activePlayer &&
+                        (activePlayer.carriedHazmat || (activePlayer.carriedVictimId !== null && preMoveCost === 2)),
+                    )
+                    const moveBlockReason =
+                      preCanCheckTurnAp && !prePendingVehicle && !room.pendingDeckGun && preMoveBudget < preMoveCost
+                        ? isCarryingHeavy
+                          ? `Need ${preMoveCost} AP to move while carrying (have ${preMoveBudget} AP).`
+                          : `Need ${preMoveCost} AP to move (have ${preMoveBudget} AP).`
+                        : null
+                    const douseBlockReason = isEngineer
+                      ? 'Structural Engineer may not extinguish Fire or Smoke.'
+                      : preCanCheckTurnAp && preExtBudget < extCosts.smoke
+                        ? `Need ${extCosts.smoke} AP to douse smoke (have ${preExtBudget} AP).`
+                        : null
+                    const clearFireBlockReason = isEngineer
+                      ? 'Structural Engineer may not extinguish Fire or Smoke.'
+                      : preCanCheckTurnAp && preExtBudget < extCosts.removeFire
+                        ? `Need ${extCosts.removeFire} AP to clear fire (have ${preExtBudget} AP).`
+                        : null
+                    const scanBlockReason =
+                      preCanCheckTurnAp && activePlayer && activePlayer.ap < preScanCost
+                        ? `Need ${preScanCost} AP for Thermal Scan (have ${activePlayer.ap} AP).`
+                        : null
 
-                  <button
-                    type="button"
-                    disabled={isEngineer}
-                    onClick={() => {
-                      setBoardMode('extinguish-1')
-                      setCommandTargetId(null)
-                    }}
-                    title={
-                      isEngineer
-                        ? 'Structural Engineer may not extinguish Fire or Smoke'
-                        : `Douse ${extCosts.smoke} AP mode (Key: 2)`
-                    }
-                    className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-3 font-display text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 disabled:cursor-not-allowed disabled:opacity-40 ${
-                      boardMode === 'extinguish-1'
-                        ? 'border-sky-400 bg-sky-500/25 text-sky-100'
-                        : 'border-[#2A323D] bg-[#0F1319] text-slate-200 hover:border-sky-400/60 hover:bg-[#1E2530]'
-                    }`}
-                  >
-                    <Droplets className="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />
-                    <span>Douse</span>
-                    <ApPips
-                      filled={extCosts.smoke}
-                      tone="amber"
-                      size="xs"
-                      label={`Cost: ${extCosts.smoke} AP`}
-                      className="ml-0.5"
-                    />
-                  </button>
+                    return (
+                      <>
+                        <TooltipWrapper
+                          id="action-move-tooltip"
+                          tooltip={moveBlockReason}
+                          active={Boolean(moveBlockReason)}
+                          tone="amber"
+                          title={
+                            isCarryingHeavy
+                              ? `Move while carrying (${preMoveCost} AP) / Smart mode (Key: 1)`
+                              : `Move ${preMoveCost} AP / Smart mode (Key: 1)`
+                          }
+                          className="shrink-0"
+                        >
+                          <button
+                            type="button"
+                            disabled={Boolean(moveBlockReason)}
+                            onClick={() => {
+                              setBoardMode('auto')
+                              setCommandTargetId(null)
+                            }}
+                            className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-3 font-display text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-45 ${
+                              boardMode === 'auto' && !moveBlockReason
+                                ? 'border-[#F59E0B] bg-[#F59E0B] text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.3)]'
+                                : 'border-[#2A323D] bg-[#0F1319] text-slate-200 hover:border-slate-500 hover:bg-[#1E2530]'
+                            }`}
+                          >
+                            <Footprints className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>Move</span>
+                            <ApPips
+                              filled={preMoveCost}
+                              tone={boardMode === 'auto' && !moveBlockReason ? 'dark' : 'amber'}
+                              size="xs"
+                              label={`Cost: ${preMoveCost} AP${isCarryingHeavy ? ' (carrying)' : ''}`}
+                              className="ml-0.5"
+                            />
+                          </button>
+                        </TooltipWrapper>
 
-                  <button
-                    type="button"
-                    disabled={isEngineer}
-                    onClick={() => {
-                      setBoardMode('extinguish-2')
-                      setCommandTargetId(null)
-                    }}
-                    title={
-                      isEngineer
-                        ? 'Structural Engineer may not extinguish Fire or Smoke'
-                        : `Clear Fire ${extCosts.removeFire} AP mode (Key: 3)`
-                    }
-                    className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-3 font-display text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 disabled:cursor-not-allowed disabled:opacity-40 ${
-                      boardMode === 'extinguish-2'
-                        ? 'border-orange-400 bg-orange-500/25 text-orange-100'
-                        : 'border-[#2A323D] bg-[#0F1319] text-slate-200 hover:border-orange-400/60 hover:bg-[#1E2530]'
-                    }`}
-                  >
-                    <Flame className="h-3.5 w-3.5 shrink-0 text-orange-400" aria-hidden="true" />
-                    <span>Clear Fire</span>
-                    <ApPips
-                      filled={extCosts.removeFire}
-                      tone="amber"
-                      size="xs"
-                      label={`Cost: ${extCosts.removeFire} AP`}
-                      className="ml-0.5"
-                    />
-                  </button>
+                        <TooltipWrapper
+                          id="action-douse-tooltip"
+                          tooltip={douseBlockReason}
+                          active={Boolean(douseBlockReason)}
+                          tone={isEngineer ? 'danger' : 'amber'}
+                          title={`Douse ${extCosts.smoke} AP mode (Key: 2)`}
+                          className="shrink-0"
+                        >
+                          <button
+                            type="button"
+                            disabled={Boolean(douseBlockReason)}
+                            onClick={() => {
+                              setBoardMode('extinguish-1')
+                              setCommandTargetId(null)
+                            }}
+                            className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-3 font-display text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40 ${
+                              boardMode === 'extinguish-1' && !douseBlockReason
+                                ? 'border-sky-400 bg-sky-500/25 text-sky-100'
+                                : 'border-[#2A323D] bg-[#0F1319] text-slate-200 hover:border-sky-400/60 hover:bg-[#1E2530]'
+                            }`}
+                          >
+                            <Droplets className="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />
+                            <span>Douse</span>
+                            <ApPips
+                              filled={extCosts.smoke}
+                              tone="amber"
+                              size="xs"
+                              label={`Cost: ${extCosts.smoke} AP`}
+                              className="ml-0.5"
+                            />
+                          </button>
+                        </TooltipWrapper>
 
-                  {showScanBtn && (
+                        <TooltipWrapper
+                          id="action-clearfire-tooltip"
+                          tooltip={clearFireBlockReason}
+                          active={Boolean(clearFireBlockReason)}
+                          tone={isEngineer ? 'danger' : 'amber'}
+                          title={`Clear Fire ${extCosts.removeFire} AP mode (Key: 3)`}
+                          className="shrink-0"
+                        >
+                          <button
+                            type="button"
+                            disabled={Boolean(clearFireBlockReason)}
+                            onClick={() => {
+                              setBoardMode('extinguish-2')
+                              setCommandTargetId(null)
+                            }}
+                            className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-3 font-display text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40 ${
+                              boardMode === 'extinguish-2' && !clearFireBlockReason
+                                ? 'border-orange-400 bg-orange-500/25 text-orange-100'
+                                : 'border-[#2A323D] bg-[#0F1319] text-slate-200 hover:border-orange-400/60 hover:bg-[#1E2530]'
+                            }`}
+                          >
+                            <Flame className="h-3.5 w-3.5 shrink-0 text-orange-400" aria-hidden="true" />
+                            <span>Clear Fire</span>
+                            <ApPips
+                              filled={extCosts.removeFire}
+                              tone="amber"
+                              size="xs"
+                              label={`Cost: ${extCosts.removeFire} AP`}
+                              className="ml-0.5"
+                            />
+                          </button>
+                        </TooltipWrapper>
+
+                        {showScanBtn && (
+                          <TooltipWrapper
+                            id="action-scan-tooltip"
+                            tooltip={scanBlockReason}
+                            active={Boolean(scanBlockReason)}
+                            tone="amber"
+                            title={`Thermal Scan — reveal any unrevealed POI (${preScanCost} AP)`}
+                            className="shrink-0"
+                          >
+                            <button
+                              type="button"
+                              disabled={Boolean(scanBlockReason)}
+                              onClick={() => {
+                                setBoardMode(boardMode === 'scan' ? 'auto' : 'scan')
+                                setCommandTargetId(null)
+                              }}
+                              className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-3 font-display text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40 ${
+                                boardMode === 'scan' && !scanBlockReason
+                                  ? 'border-violet-400 bg-violet-500/25 text-violet-100'
+                                  : 'border-[#2A323D] bg-[#0F1319] text-violet-200 hover:border-violet-400/60 hover:bg-[#1E2530]'
+                              }`}
+                            >
+                              <ScanEye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              Scan · {preScanCost} AP
+                            </button>
+                          </TooltipWrapper>
+                        )}
+                      </>
+                    )
+                  })()}
+
+                  {isExperienced && (
+                    <TooltipWrapper
+                      id="action-deckgun-tooltip"
+                      tooltip={deckGunBlockReason}
+                      active={!canRollDeckGun && Boolean(deckGunBlockReason)}
+                      tone="danger"
+                      title={`Roll Deck Gun into ${engineConfig?.quadrantLabel ?? 'target quadrant'} (${deckGunCost} AP)`}
+                      className="shrink-0"
+                    >
+                      <button
+                        type="button"
+                        disabled={!canRollDeckGun}
+                        onClick={() => {
+                          setBoardMode('auto')
+                          handleAction({ type: 'ROLL_DECK_GUN' })
+                        }}
+                        className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-3 font-display text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-45 ${
+                          room.pendingDeckGun
+                            ? 'border-red-300 bg-[#DC2626] text-white'
+                            : canRollDeckGun
+                              ? 'border-[#DC2626]/85 bg-[#7F1D1D]/80 text-red-50 hover:bg-[#991B1B]'
+                              : 'border-[#5C2323] bg-[#3B1818]/65 text-red-200/75'
+                        }`}
+                      >
+                        <Waves className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Deck Gun</span>
+                        <ApPips
+                          filled={deckGunCost}
+                          tone="amber"
+                          size="xs"
+                          label={`Cost: ${deckGunCost} AP`}
+                          className="ml-0.5"
+                        />
+                      </button>
+                    </TooltipWrapper>
+                  )}
+
+                  {/* Situational player unit actions unified in the main bar */}
+                  {carriedVictim && activePlayer && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setBoardMode(boardMode === 'scan' ? 'auto' : 'scan')
-                        setCommandTargetId(null)
-                      }}
-                      title="Thermal Scan — reveal any unrevealed POI (1 AP)"
-                      className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-3 font-display text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 ${
-                        boardMode === 'scan'
-                          ? 'border-violet-400 bg-violet-500/25 text-violet-100'
-                          : 'border-[#2A323D] bg-[#0F1319] text-violet-200 hover:border-violet-400/60 hover:bg-[#1E2530]'
-                      }`}
+                      disabled={!isMyTurn || room.phase !== 'playing'}
+                      onClick={() => handleAction({ type: 'TOGGLE_CARRY_VICTIM', victimId: carriedVictim.id })}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-md border border-emerald-400/60 bg-emerald-500/20 px-3 font-display text-xs font-bold uppercase tracking-wider text-emerald-100 transition-colors hover:bg-emerald-500/30 whitespace-nowrap shrink-0 disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                      <ScanEye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      Scan · 1 AP
+                      <Hand className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Drop {VICTIM_LABELS[carriedVictim.kind]}
                     </button>
                   )}
 
-                  {isExperienced && (
+                  {!carriedVictim && standingPickableVictim && activePlayer && !activePlayer.carriedHazmat && (
                     <button
                       type="button"
-                      disabled={!canRollDeckGun}
-                      onClick={() => {
-                        setBoardMode('auto')
-                        handleAction({ type: 'ROLL_DECK_GUN' })
-                      }}
-                      title={
-                        deckGunBlockReason ??
-                        `Roll Deck Gun into ${engineConfig?.quadrantLabel ?? 'target quadrant'} (${deckGunCost} AP)`
-                      }
-                      className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-3 font-display text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 disabled:cursor-not-allowed disabled:opacity-45 ${
-                        room.pendingDeckGun
-                          ? 'border-red-300 bg-[#DC2626] text-white'
-                          : canRollDeckGun
-                            ? 'border-[#DC2626]/85 bg-[#7F1D1D]/80 text-red-50 hover:bg-[#991B1B]'
-                            : 'border-[#5C2323] bg-[#3B1818]/65 text-red-200/75'
+                      disabled={!isMyTurn || room.phase !== 'playing'}
+                      onClick={() => handleAction({ type: 'TOGGLE_CARRY_VICTIM', victimId: standingPickableVictim.id })}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-md border border-emerald-400 bg-emerald-500 px-3 font-display text-xs font-bold uppercase tracking-wider text-slate-950 transition-colors hover:bg-emerald-400 whitespace-nowrap shrink-0 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <Hand className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Pick Up {VICTIM_LABELS[standingPickableVictim.kind]}
+                    </button>
+                  )}
+
+                  {isExperienced && ledVictim && activePlayer && (
+                    <button
+                      type="button"
+                      disabled={!isMyTurn || room.phase !== 'playing'}
+                      onClick={() => handleAction({ type: 'TOGGLE_LEAD_VICTIM', victimId: ledVictim.id })}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-md border border-teal-300/60 bg-teal-500/20 px-3 font-display text-xs font-bold uppercase tracking-wider text-teal-100 transition-colors hover:bg-teal-500/30 whitespace-nowrap shrink-0 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <HeartHandshake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Stop Leading {VICTIM_LABELS[ledVictim.kind]}
+                    </button>
+                  )}
+
+                  {isExperienced && !ledVictim && standingLeadableVictim && activePlayer && (
+                    <button
+                      type="button"
+                      disabled={!isMyTurn || room.phase !== 'playing'}
+                      onClick={() => handleAction({ type: 'TOGGLE_LEAD_VICTIM', victimId: standingLeadableVictim.id })}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-md border border-teal-300/70 bg-teal-500/25 px-3 font-display text-xs font-bold uppercase tracking-wider text-teal-100 transition-colors hover:bg-teal-500/35 whitespace-nowrap shrink-0 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <HeartHandshake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Lead Treated
+                    </button>
+                  )}
+
+                  {isExperienced && activeRole === 'paramedic' && standingTreatableVictim && activePlayer && (() => {
+                    const treatBlocked =
+                      !isMyTurn || room.phase !== 'playing'
+                        ? null
+                        : activePlayer.ap < AP_COSTS.treatVictim
+                          ? `Need ${AP_COSTS.treatVictim} AP to treat victim (have ${activePlayer.ap} AP).`
+                          : null
+                    return (
+                      <TooltipWrapper
+                        id="action-treat-tooltip"
+                        tooltip={treatBlocked}
+                        active={Boolean(treatBlocked)}
+                        tone="amber"
+                        title={`Treat victim (${AP_COSTS.treatVictim} AP)`}
+                        className="shrink-0"
+                      >
+                        <button
+                          type="button"
+                          disabled={!isMyTurn || room.phase !== 'playing' || activePlayer.ap < AP_COSTS.treatVictim}
+                          onClick={() => handleAction({ type: 'TREAT_VICTIM', victimId: standingTreatableVictim.id })}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-md border border-emerald-400/60 bg-emerald-500/20 px-3 font-display text-xs font-bold uppercase tracking-wider text-emerald-100 transition-colors hover:bg-emerald-500/30 whitespace-nowrap shrink-0 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <HeartPulse className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>Treat</span>
+                          <ApPips
+                            filled={AP_COSTS.treatVictim}
+                            tone="amber"
+                            size="xs"
+                            label={`Cost: ${AP_COSTS.treatVictim} AP`}
+                            className="ml-0.5"
+                          />
+                        </button>
+                      </TooltipWrapper>
+                    )
+                  })()}
+
+                  {isExperienced && activePlayer && (standingHazmat || activePlayer.carriedHazmat) && (
+                    <button
+                      type="button"
+                      disabled={!isMyTurn || room.phase !== 'playing'}
+                      onClick={() => handleAction({ type: 'TOGGLE_CARRY_HAZMAT' })}
+                      className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-3 font-display text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 disabled:cursor-not-allowed disabled:opacity-40 ${
+                        activePlayer.carriedHazmat
+                          ? 'border-amber-400/60 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30'
+                          : 'border-amber-400 bg-amber-500 text-slate-950 hover:bg-amber-400'
                       }`}
                     >
-                      <Waves className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>Deck Gun</span>
-                      <ApPips
-                        filled={deckGunCost}
-                        tone="amber"
-                        size="xs"
-                        label={`Cost: ${deckGunCost} AP`}
-                        className="ml-0.5"
-                      />
+                      <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      {activePlayer.carriedHazmat ? 'Drop Hazmat' : 'Pick Up Hazmat'}
                     </button>
+                  )}
+
+                  {isExperienced && activeRole === 'hazmat' && standingHazmat && activePlayer && (() => {
+                    const defuseBlocked =
+                      !isMyTurn || room.phase !== 'playing'
+                        ? null
+                        : activePlayer.ap < AP_COSTS.defuseHazmat
+                          ? `Need ${AP_COSTS.defuseHazmat} AP to defuse hazmat (have ${activePlayer.ap} AP).`
+                          : null
+                    return (
+                      <TooltipWrapper
+                        id="action-defuse-tooltip"
+                        tooltip={defuseBlocked}
+                        active={Boolean(defuseBlocked)}
+                        tone="amber"
+                        title={`Defuse hazmat (${AP_COSTS.defuseHazmat} AP)`}
+                        className="shrink-0"
+                      >
+                        <button
+                          type="button"
+                          disabled={!isMyTurn || room.phase !== 'playing' || activePlayer.ap < AP_COSTS.defuseHazmat}
+                          onClick={() => handleAction({ type: 'DEFUSE_HAZMAT', location: activePlayer.location })}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-md border border-amber-300/70 bg-amber-500/25 px-3 font-display text-xs font-bold uppercase tracking-wider text-amber-100 transition-colors hover:bg-amber-500/35 whitespace-nowrap shrink-0 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>Defuse</span>
+                          <ApPips
+                            filled={AP_COSTS.defuseHazmat}
+                            tone="amber"
+                            size="xs"
+                            label={`Cost: ${AP_COSTS.defuseHazmat} AP`}
+                            className="ml-0.5"
+                          />
+                        </button>
+                      </TooltipWrapper>
+                    )
+                  })()}
+
+                  {isExperienced && activeRole === 'engineer' && standingOnHotSpot && activePlayer && (
+                    <TooltipWrapper
+                      id="action-hotspot-tooltip"
+                      tooltip={clearHotSpotBlockReason}
+                      active={(!canClearHere || !isMyTurn || room.phase !== 'playing') && Boolean(clearHotSpotBlockReason)}
+                      tone="danger"
+                      title={clearHotSpotBlockReason ?? `Return this Hot Spot marker to supply (${AP_COSTS.clearHotSpot} AP)`}
+                      className="shrink-0"
+                    >
+                      <button
+                        type="button"
+                        disabled={!isMyTurn || room.phase !== 'playing' || !canClearHere}
+                        onClick={() => handleAction({ type: 'CLEAR_HOT_SPOT' })}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-md border border-emerald-400/60 bg-emerald-500/20 px-3 font-display text-xs font-bold uppercase tracking-wider text-emerald-100 transition-colors hover:bg-emerald-500/30 whitespace-nowrap shrink-0 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Wrench className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Clear Hot Spot</span>
+                        <ApPips
+                          filled={AP_COSTS.clearHotSpot}
+                          tone="amber"
+                          size="xs"
+                          label={`Cost: ${AP_COSTS.clearHotSpot} AP`}
+                          className="ml-0.5"
+                        />
+                      </button>
+                    </TooltipWrapper>
+                  )}
+
+                  {treatableTeammates.map((mate) => (
+                    <button
+                      key={`treat-${mate.id}`}
+                      type="button"
+                      disabled={!isMyTurn || room.phase !== 'playing'}
+                      onClick={() => handleAction({ type: 'TREAT_PLAYER', targetPlayerId: mate.id })}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-md border border-emerald-300/70 bg-emerald-500/25 px-3 font-display text-xs font-bold uppercase tracking-wider text-emerald-100 transition-colors hover:bg-emerald-500/35 whitespace-nowrap shrink-0 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <HeartPulse className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Treat {mate.name}
+                    </button>
+                  ))}
+
+                  {inEngineBay && activePlayer && (
+                    <TooltipWrapper
+                      id="action-swaprole-tooltip"
+                      tooltip={crewChangeBlockReason}
+                      active={Boolean(crewChangeBlockReason) && isMyTurn && room.phase === 'playing'}
+                      tone="danger"
+                      title={crewChangeBlockReason ?? `Crew Change: swap role as your first action of the turn (${AP_COSTS.swapRole} AP)`}
+                      className="shrink-0"
+                    >
+                      <button
+                        type="button"
+                        disabled={!isMyTurn || room.phase !== 'playing' || Boolean(crewChangeBlockReason)}
+                        onClick={() => setShowRoleSwap((v) => !v)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-400/60 bg-red-500/15 px-3 font-display text-xs font-bold uppercase tracking-wider text-red-100 transition-colors hover:bg-red-500/25 whitespace-nowrap shrink-0 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Swap Role</span>
+                        <ApPips
+                          filled={AP_COSTS.swapRole}
+                          tone="amber"
+                          size="xs"
+                          label={`Cost: ${AP_COSTS.swapRole} AP`}
+                          className="ml-0.5"
+                        />
+                      </button>
+                    </TooltipWrapper>
                   )}
                 </div>
 
@@ -2712,6 +2844,7 @@ export default function GamePage({ mode }: GamePageProps) {
                 </div>
               </div>
             </div>
+            )}
           </div>
         </section>
 

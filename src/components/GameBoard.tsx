@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import {
   AMBULANCE_CELLS,
+  AP_COSTS,
   BOARD_COLS,
   BOARD_ROWS,
   BOARD_SIZE,
@@ -39,9 +40,12 @@ import {
   getDeckGunApCost,
   getDeckGunBlockReason,
   getExteriorEdgeLabel,
+  getExtinguishBudget,
   getExtinguishCosts,
   getLadderMoveDestinations,
   getLobbyTransitDestinations,
+  getMoveApCost,
+  getMoveBudget,
   getPendingVehiclePlacement,
   getPlayerRole,
   isAdjacent,
@@ -63,6 +67,7 @@ import {
 import type { Boundary, GameAction, RoomState, Victim } from '@/shared/types'
 import { AvatarImg } from './AvatarPicker'
 import BoardRoomsLayer, { getRoomLabelForCell } from './BoardRoomsLayer'
+import TooltipWrapper from './TooltipWrapper'
 
 export type InteractionMode = 'auto' | 'extinguish-1' | 'extinguish-2' | 'scan' | 'deckgun'
 
@@ -752,6 +757,36 @@ export default function GameBoard({
 
   const showScanBtn = isExperienced && activeRole === 'imaging'
   const showDeckGunBtn = isExperienced
+  const moveCost = activePlayer ? getMoveApCost(room, activePlayer) : 1
+  const isCarryingHeavy = Boolean(
+    activePlayer && (activePlayer.carriedHazmat || (activePlayer.carriedVictimId !== null && moveCost === 2)),
+  )
+  const moveBudget = activePlayer ? getMoveBudget(room, activePlayer) : 0
+  const extBudget = activePlayer ? getExtinguishBudget(room, activePlayer) : 0
+  const scanCost = AP_COSTS.thermalScan
+  const canCheckTurnAp = Boolean(
+    isMyTurn && room.phase === 'playing' && activePlayer && activePlayer.location !== -1 && !activePlayer.knockedDown,
+  )
+  const moveBlockReason =
+    canCheckTurnAp && !pendingVehicle && !room.pendingDeckGun && moveBudget < moveCost
+      ? isCarryingHeavy
+        ? `Need ${moveCost} AP to move while carrying (have ${moveBudget} AP).`
+        : `Need ${moveCost} AP to move (have ${moveBudget} AP).`
+      : null
+  const douseBlockReason = isEngineer
+    ? 'Structural Engineer may not extinguish Fire or Smoke.'
+    : canCheckTurnAp && extBudget < extCosts.smoke
+      ? `Need ${extCosts.smoke} AP to douse smoke (have ${extBudget} AP).`
+      : null
+  const clearFireBlockReason = isEngineer
+    ? 'Structural Engineer may not extinguish Fire or Smoke.'
+    : canCheckTurnAp && extBudget < extCosts.removeFire
+      ? `Need ${extCosts.removeFire} AP to clear fire (have ${extBudget} AP).`
+      : null
+  const scanBlockReason =
+    canCheckTurnAp && activePlayer && activePlayer.ap < scanCost
+      ? `Need ${scanCost} AP for Thermal Scan (have ${activePlayer.ap} AP).`
+      : null
   const deckGunCost = activePlayer ? getDeckGunApCost(activePlayer) : 4
   const deckGunBlockReason = activePlayer ? getDeckGunBlockReason(room, activePlayer) : 'Wait for your turn.'
   const canRollDeckGun = Boolean(isMyTurn && activePlayer && !pendingVehicle && !deckGunBlockReason)
@@ -846,102 +881,132 @@ export default function GameBoard({
           aria-label="Click action mode"
           className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1"
         >
-          <button
-            type="button"
-            onClick={() => setMode('auto')}
-            title="Move / Smart mode (Key: 1)"
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-              mode === 'auto'
-                ? 'bg-slate-700 text-slate-50 shadow-sm'
-                : 'text-slate-400 hover:text-slate-100'
-            }`}
-          >
-            <Footprints className="h-3.5 w-3.5" aria-hidden="true" />
-            Move / Smart
-            <kbd className="hidden rounded border border-slate-600/80 px-1 font-mono text-[9px] text-slate-300 sm:inline">
-              1
-            </kbd>
-          </button>
-          <button
-            type="button"
-            disabled={isEngineer}
-            onClick={() => setMode('extinguish-1')}
+          <TooltipWrapper
+            id="toolbar-move-tooltip"
+            tooltip={moveBlockReason}
+            active={Boolean(moveBlockReason)}
+            tone="amber"
             title={
-              isEngineer
-                ? 'Structural Engineer may not extinguish Fire or Smoke'
-                : `Douse ${extCosts.smoke} AP mode (Key: 2)`
+              isCarryingHeavy
+                ? `Move while carrying (${moveCost} AP) / Smart mode (Key: 1)`
+                : `Move ${moveCost} AP / Smart mode (Key: 1)`
             }
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-              mode === 'extinguish-1'
-                ? 'bg-sky-500/20 text-sky-200 shadow-sm'
-                : 'text-slate-400 hover:text-slate-100'
-            }`}
           >
-            <Droplets className="h-3.5 w-3.5" aria-hidden="true" />
-            Douse {extCosts.smoke} AP
-            <kbd className="hidden rounded border border-slate-600/80 px-1 font-mono text-[9px] text-slate-300 sm:inline">
-              2
-            </kbd>
-          </button>
-          <button
-            type="button"
-            disabled={isEngineer}
-            onClick={() => setMode('extinguish-2')}
-            title={
-              isEngineer
-                ? 'Structural Engineer may not extinguish Fire or Smoke'
-                : `Clear Fire ${extCosts.removeFire} AP mode (Key: 3)`
-            }
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-              mode === 'extinguish-2'
-                ? 'bg-sky-500/30 text-sky-100 shadow-sm'
-                : 'text-slate-400 hover:text-slate-100'
-            }`}
-          >
-            <Droplets className="h-3.5 w-3.5" aria-hidden="true" />
-            Clear Fire {extCosts.removeFire} AP
-            <kbd className="hidden rounded border border-slate-600/80 px-1 font-mono text-[9px] text-slate-300 sm:inline">
-              3
-            </kbd>
-          </button>
-          {showScanBtn && (
             <button
               type="button"
-              onClick={() => setMode(mode === 'scan' ? 'auto' : 'scan')}
-              title="Thermal Scan — reveal any unrevealed POI (1 AP)"
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                mode === 'scan'
-                  ? 'bg-violet-500/25 text-violet-100 shadow-sm'
-                  : 'text-slate-300 hover:text-violet-200'
+              disabled={Boolean(moveBlockReason)}
+              onClick={() => setMode('auto')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40 ${
+                mode === 'auto' && !moveBlockReason
+                  ? 'bg-slate-700 text-slate-50 shadow-sm'
+                  : 'text-slate-400 hover:text-slate-100'
               }`}
             >
-              <ScanEye className="h-3.5 w-3.5" aria-hidden="true" />
-              Scan 1 AP
+              <Footprints className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="tabular-nums">Move {moveCost} AP</span>
+              <kbd className="hidden rounded border border-slate-600/80 px-1 font-mono text-[9px] text-slate-300 sm:inline">
+                1
+              </kbd>
             </button>
+          </TooltipWrapper>
+          <TooltipWrapper
+            id="toolbar-douse-tooltip"
+            tooltip={douseBlockReason}
+            active={Boolean(douseBlockReason)}
+            tone={isEngineer ? 'danger' : 'amber'}
+            title={`Douse ${extCosts.smoke} AP mode (Key: 2)`}
+          >
+            <button
+              type="button"
+              disabled={Boolean(douseBlockReason)}
+              onClick={() => setMode('extinguish-1')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40 ${
+                mode === 'extinguish-1' && !douseBlockReason
+                  ? 'bg-sky-500/20 text-sky-200 shadow-sm'
+                  : 'text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              <Droplets className="h-3.5 w-3.5" aria-hidden="true" />
+              Douse {extCosts.smoke} AP
+              <kbd className="hidden rounded border border-slate-600/80 px-1 font-mono text-[9px] text-slate-300 sm:inline">
+                2
+              </kbd>
+            </button>
+          </TooltipWrapper>
+          <TooltipWrapper
+            id="toolbar-clearfire-tooltip"
+            tooltip={clearFireBlockReason}
+            active={Boolean(clearFireBlockReason)}
+            tone={isEngineer ? 'danger' : 'amber'}
+            title={`Clear Fire ${extCosts.removeFire} AP mode (Key: 3)`}
+          >
+            <button
+              type="button"
+              disabled={Boolean(clearFireBlockReason)}
+              onClick={() => setMode('extinguish-2')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40 ${
+                mode === 'extinguish-2' && !clearFireBlockReason
+                  ? 'bg-sky-500/30 text-sky-100 shadow-sm'
+                  : 'text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              <Droplets className="h-3.5 w-3.5" aria-hidden="true" />
+              Clear Fire {extCosts.removeFire} AP
+              <kbd className="hidden rounded border border-slate-600/80 px-1 font-mono text-[9px] text-slate-300 sm:inline">
+                3
+              </kbd>
+            </button>
+          </TooltipWrapper>
+          {showScanBtn && (
+            <TooltipWrapper
+              id="toolbar-scan-tooltip"
+              tooltip={scanBlockReason}
+              active={Boolean(scanBlockReason)}
+              tone="amber"
+              title={`Thermal Scan — reveal any unrevealed POI (${scanCost} AP)`}
+            >
+              <button
+                type="button"
+                disabled={Boolean(scanBlockReason)}
+                onClick={() => setMode(mode === 'scan' ? 'auto' : 'scan')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40 ${
+                  mode === 'scan' && !scanBlockReason
+                    ? 'bg-violet-500/25 text-violet-100 shadow-sm'
+                    : 'text-slate-300 hover:text-violet-200'
+                }`}
+              >
+                <ScanEye className="h-3.5 w-3.5" aria-hidden="true" />
+                Scan {scanCost} AP
+              </button>
+            </TooltipWrapper>
           )}
           {showDeckGunBtn && (
-            <button
-              type="button"
-              disabled={!canRollDeckGun}
-              onClick={() => {
-                setMode('auto')
-                onAction({ type: 'ROLL_DECK_GUN' })
-              }}
-              title={
-                deckGunBlockReason ??
-                `Roll Deck Gun into ${engineConfig?.quadrantLabel ?? 'target quadrant'} (${deckGunCost} AP)`
-              }
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-                pendingShot
-                  ? 'bg-cyan-500/25 text-cyan-100 shadow-sm'
-                  : canRollDeckGun
-                    ? 'text-cyan-200 hover:bg-cyan-500/20 hover:text-cyan-50'
-                    : 'text-slate-400'
-              }`}
+            <TooltipWrapper
+              id="toolbar-deckgun-tooltip"
+              tooltip={deckGunBlockReason}
+              active={!canRollDeckGun && Boolean(deckGunBlockReason)}
+              tone="danger"
+              title={`Roll Deck Gun into ${engineConfig?.quadrantLabel ?? 'target quadrant'} (${deckGunCost} AP)`}
             >
-              <Waves className="h-3.5 w-3.5" aria-hidden="true" />
-              Deck Gun {deckGunCost} AP
-            </button>
+              <button
+                type="button"
+                disabled={!canRollDeckGun}
+                onClick={() => {
+                  setMode('auto')
+                  onAction({ type: 'ROLL_DECK_GUN' })
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-45 ${
+                  pendingShot
+                    ? 'bg-cyan-500/25 text-cyan-100 shadow-sm'
+                    : canRollDeckGun
+                      ? 'text-cyan-200 hover:bg-cyan-500/20 hover:text-cyan-50'
+                      : 'text-slate-400'
+                }`}
+              >
+                <Waves className="h-3.5 w-3.5" aria-hidden="true" />
+                Deck Gun {deckGunCost} AP
+              </button>
+            </TooltipWrapper>
           )}
         </div>
 

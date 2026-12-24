@@ -13,12 +13,12 @@ import type { EventCategory, EventEntry } from '@/shared/types'
 
 type FilterId = 'all' | EventCategory
 
-const FILTER_OPTIONS: { id: FilterId; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'move', label: 'Moves' },
-  { id: 'hazard', label: 'Hazards' },
-  { id: 'rescue', label: 'Rescues' },
-  { id: 'team', label: 'Team' },
+const FILTER_OPTIONS: { id: FilterId; label: string; shortLabel: string }[] = [
+  { id: 'all', label: 'All', shortLabel: 'All' },
+  { id: 'move', label: 'Moves', shortLabel: 'Move' },
+  { id: 'hazard', label: 'Hazards', shortLabel: 'Haz' },
+  { id: 'rescue', label: 'Rescues', shortLabel: 'Save' },
+  { id: 'team', label: 'Team', shortLabel: 'Team' },
 ]
 
 const CATEGORY_META: Record<EventCategory, { label: string; icon: typeof Flame }> = {
@@ -147,9 +147,11 @@ export function TurnHistoryPanel({
         <div
           role="tablist"
           aria-label="Filter turn history by category"
-          className={`flex items-center gap-0.5 rounded-lg bg-slate-950/80 p-0.5 ${
-            compact ? 'overflow-x-auto' : 'gap-1 bg-slate-900 p-1'
-          }`}
+          className={
+            compact
+              ? 'grid grid-cols-5 gap-0.5 rounded-lg bg-slate-950/80 p-0.5'
+              : 'flex items-center gap-1 rounded-lg bg-slate-900 p-1'
+          }
         >
           {FILTER_OPTIONS.map((opt) => {
             const active = filter === opt.id
@@ -159,16 +161,20 @@ export function TurnHistoryPanel({
                 type="button"
                 role="tab"
                 aria-selected={active}
+                aria-label={opt.label}
+                title={opt.label}
                 onClick={() => setFilter(opt.id)}
-                className={`flex-1 rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-amber-400 ${
-                  compact ? 'px-1.5 py-1 text-[11px] font-medium' : 'px-2 py-1.5 text-xs font-medium'
+                className={`min-w-0 rounded-md text-center transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-400 ${
+                  compact
+                    ? 'px-1 py-1 text-[10px] font-semibold tracking-tight'
+                    : 'flex-1 px-2 py-1.5 text-xs font-medium'
                 } ${
                   active
-                    ? 'bg-amber-500 text-slate-950 font-semibold'
+                    ? 'bg-amber-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
                 }`}
               >
-                {opt.label}
+                {compact ? opt.shortLabel : opt.label}
               </button>
             )
           })}

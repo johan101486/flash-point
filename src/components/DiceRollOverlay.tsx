@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, Cloud, Flame, ShieldAlert, Sparkles, X, Zap } from 'lucide-react'
+import { AlertTriangle, Cloud, Flame, ShieldAlert, Sparkles, Timer, TimerOff, X, Zap } from 'lucide-react'
 import { BOARD_COLS } from '@/shared/constants'
 import { isInsideBuilding } from '@/shared/engine'
 import type { ResolutionStep } from '@/shared/types'
@@ -133,10 +133,17 @@ function getToneVisuals(tone: DiceRollTone) {
 
 interface DiceRollOverlayProps {
   info: DiceRollInfo
+  autoDismiss: boolean
+  onToggleAutoDismiss: () => void
   onDismiss: () => void
 }
 
-export default function DiceRollOverlay({ info, onDismiss }: DiceRollOverlayProps) {
+export default function DiceRollOverlay({
+  info,
+  autoDismiss,
+  onToggleAutoDismiss,
+  onDismiss,
+}: DiceRollOverlayProps) {
   const [phase, setPhase] = useState<'tumbling' | 'settled'>('tumbling')
   const [displayRow, setDisplayRow] = useState<number>(info.rowDie)
   const [displayCol, setDisplayCol] = useState<number>(info.colDie)
@@ -150,8 +157,7 @@ export default function DiceRollOverlay({ info, onDismiss }: DiceRollOverlayProp
       setDisplayRow(info.rowDie)
       setDisplayCol(info.colDie)
       setPhase('settled')
-      const dismissTimer = window.setTimeout(onDismiss, AUTO_DISMISS_MS)
-      return () => window.clearTimeout(dismissTimer)
+      return
     }
 
     setPhase('tumbling')
@@ -163,21 +169,24 @@ export default function DiceRollOverlay({ info, onDismiss }: DiceRollOverlayProp
       setDisplayCol(1 + Math.floor(Math.random() * 8))
     }, TICK_MS)
 
-    let dismissTimer: number | null = null
     const settleTimer = window.setTimeout(() => {
       window.clearInterval(tickTimer)
       setDisplayRow(info.rowDie)
       setDisplayCol(info.colDie)
       setPhase('settled')
-      dismissTimer = window.setTimeout(onDismiss, AUTO_DISMISS_MS)
     }, TUMBLE_MS)
 
     return () => {
       window.clearInterval(tickTimer)
       window.clearTimeout(settleTimer)
-      if (dismissTimer !== null) window.clearTimeout(dismissTimer)
     }
-  }, [info.key, info.rowDie, info.colDie]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [info.key, info.rowDie, info.colDie])
+
+  useEffect(() => {
+    if (!autoDismiss || phase !== 'settled') return
+    const dismissTimer = window.setTimeout(onDismiss, AUTO_DISMISS_MS)
+    return () => window.clearTimeout(dismissTimer)
+  }, [autoDismiss, phase, info.key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const visuals = getToneVisuals(info.tone)
   const OutcomeIcon =
@@ -206,8 +215,8 @@ export default function DiceRollOverlay({ info, onDismiss }: DiceRollOverlayProp
             onDismiss()
           }
         }}
-        aria-label={`${info.headerLabel}: row ${info.rowDie}, column ${info.colDie}, ${info.outcome}. Click to dismiss.`}
-        className={`animate-dice-card-in pointer-events-auto relative w-[212px] overflow-hidden rounded-lg border bg-[#161B22]/94 text-left backdrop-blur-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 sm:w-[232px] ${visuals.border} ${visuals.glow}`}
+        aria-label={`${info.headerLabel}: row ${info.rowDie}, column ${info.colDie}, ${info.outcome}. Click to skip.`}
+        className={`animate-dice-card-in pointer-events-auto relative w-[220px] cursor-pointer overflow-hidden rounded-lg border bg-[#161B22]/94 text-left backdrop-blur-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 sm:w-[240px] ${visuals.border} ${visuals.glow}`}
       >
         {/* Top hazard stripe accent */}
         <div className="cmd-hazard-stripe-h h-1.5 w-full opacity-90" aria-hidden="true" />
@@ -329,13 +338,49 @@ export default function DiceRollOverlay({ info, onDismiss }: DiceRollOverlayProp
               </>
             )}
           </div>
+          {/* Footer prompt + optional auto-timer toggle */}
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#2A323D]/80 pt-1.5">
+            <span className="text-[10px] font-medium text-slate-400">
+              {autoDismiss ? 'Auto-dismissing…' : 'Click to skip'}
+            </span>
+            <button
+              type="button"
+              aria-pressed={autoDismiss}
+              title={
+                autoDismiss
+                  ? 'Auto-timer On (3s) — click to switch to manual click-to-skip'
+                  : 'Auto-timer Off (wait for click) — click to enable 3s auto-dismiss'
+              }
+              onClick={(e) => {
+                e.stopPropagation()
+                onToggleAutoDismiss()
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.stopPropagation()
+                }
+              }}
+              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-400 ${
+                autoDismiss
+                  ? 'border-emerald-400/55 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                  : 'border-[#2A323D] bg-[#0F1319] text-slate-300 hover:border-slate-500 hover:text-slate-100'
+              }`}
+            >
+              {autoDismiss ? (
+                <Timer className="h-3 w-3" aria-hidden="true" />
+              ) : (
+                <TimerOff className="h-3 w-3" aria-hidden="true" />
+              )}
+              <span>Timer: {autoDismiss ? 'On' : 'Off'}</span>
+            </button>
+          </div>
         </div>
 
-        {/* Subtle 3s auto-dismiss countdown strip */}
+        {/* Optional 3s auto-dismiss countdown strip */}
         <div aria-hidden="true" className="h-1 w-full bg-[#0F1319]">
-          {phase === 'settled' && (
+          {phase === 'settled' && autoDismiss && (
             <div
-              key={info.key}
+              key={`${info.key}:timer`}
               className={`animate-dice-countdown h-full w-full ${visuals.countdown}`}
             />
           )}

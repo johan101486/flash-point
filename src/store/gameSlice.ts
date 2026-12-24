@@ -72,7 +72,10 @@ const initialState: AppState = {
   toasts: [],
   lastSoundCue: { id: 0, cue: null },
   pendingResolution: null,
-  stepPlaybackPrefs: typeof window !== 'undefined' ? loadStepPlaybackPrefs() : { autoPlay: false, speed: 1 },
+  stepPlaybackPrefs:
+    typeof window !== 'undefined'
+      ? loadStepPlaybackPrefs()
+      : { autoPlay: false, speed: 1, diceAutoDismiss: false },
 }
 
 let toastSeq = 0

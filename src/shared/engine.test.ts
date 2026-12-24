@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   AMBULANCE_CELLS,
+  getAmbulanceSpotConfig,
   getDriveApCost,
   getVehicleTrackDistance,
   INITIAL_FIRE_CELLS,
@@ -23,6 +24,9 @@ import {
   findClosestAmbulance,
   getCellActionPreview,
   getDeckGunSplashCells,
+  getExtinguishBudget,
+  getMoveApCost,
+  getMoveBudget,
   getPendingVehiclePlacement,
   isAdjacent,
   isInsideBuilding,
@@ -847,10 +851,12 @@ describe('experienced ruleset', () => {
     gunState.players[1].location = 68 // safely in Q2
     expect(applyGameAction(gunState, { type: 'ROLL_DECK_GUN' }, 'p1').error).toMatch(/Fire Engine/i)
 
-    // Safety check: firefighter inside target quadrant blocks shot
+    // Safety check: firefighter inside target quadrant blocks shot and names who is blocking
     gunState.players[0].location = 2
     gunState.players[1].location = 11 // inside Q0
-    expect(applyGameAction(gunState, { type: 'ROLL_DECK_GUN' }, 'p1').error).toMatch(/Q0/i)
+    const blockedErr = applyGameAction(gunState, { type: 'ROLL_DECK_GUN' }, 'p1').error
+    expect(blockedErr).toMatch(/Q0/i)
+    expect(blockedErr).toContain(gunState.players[1].name)
 
     // Valid Driver roll (2 AP): raw red=5 -> flip 2, raw black=7 -> flip 2 => cell 22
     gunState.players[1].location = 68
@@ -2014,28 +2020,28 @@ describe('step playback preference defaults and migration', () => {
     }
   }
 
-  it('defaults to manual stepping ({ autoPlay: false, speed: 1 }) when unset', () => {
+  it('defaults to manual stepping ({ autoPlay: false, speed: 1, diceAutoDismiss: false }) when unset', () => {
     withMockLocalStorage(() => {
-      expect(loadStepPlaybackPrefs()).toEqual({ autoPlay: false, speed: 1 })
+      expect(loadStepPlaybackPrefs()).toEqual({ autoPlay: false, speed: 1, diceAutoDismiss: false })
     })
   })
 
   it('removes legacy v1 preference once and resets to manual mode', () => {
     withMockLocalStorage((store) => {
       store.set('hotspot.stepPlayback.v1', JSON.stringify({ autoPlay: true, speed: 2 }))
-      expect(loadStepPlaybackPrefs()).toEqual({ autoPlay: false, speed: 1 })
+      expect(loadStepPlaybackPrefs()).toEqual({ autoPlay: false, speed: 1, diceAutoDismiss: false })
       expect(store.has('hotspot.stepPlayback.v1')).toBe(false)
     })
   })
 
   it('persists explicit v2 preference updates cleanly', () => {
     withMockLocalStorage((store) => {
-      saveStepPlaybackPrefs({ autoPlay: true, speed: 0.5 })
+      saveStepPlaybackPrefs({ autoPlay: true, speed: 0.5, diceAutoDismiss: true })
       expect(store.has('hotspot.stepPlayback.v2')).toBe(true)
-      expect(loadStepPlaybackPrefs()).toEqual({ autoPlay: true, speed: 0.5 })
+      expect(loadStepPlaybackPrefs()).toEqual({ autoPlay: true, speed: 0.5, diceAutoDismiss: true })
 
-      saveStepPlaybackPrefs({ autoPlay: false, speed: 2 })
-      expect(loadStepPlaybackPrefs()).toEqual({ autoPlay: false, speed: 2 })
+      saveStepPlaybackPrefs({ autoPlay: false, speed: 2, diceAutoDismiss: false })
+      expect(loadStepPlaybackPrefs()).toEqual({ autoPlay: false, speed: 2, diceAutoDismiss: false })
     })
   })
 })
@@ -2142,6 +2148,84 @@ describe('game sessions compaction, summaries, and multiplayer restore', () => {
     expect(restored?.id).toBe('room-abc')
     expect(restored?.phase).toBe('playing')
     expect(restored?.players.every((p) => p.connected === false)).toBe(true)
+  })
+
+  it('computes carry move AP costs and bonus AP budgets accurately', () => {
+    const room = createInitialRoomState('ap-check', 'AP Check', 'solo', [
+      makePlayer('p1', 'Alex', { role: 'rescue' }),
+      makePlayer('p2', 'Blair', { role: 'cafs' }),
+    ])
+    room.ruleset = 'experienced'
+    room.phase = 'playing'
+    const p1 = room.players[0]
+    const p2 = room.players[1]
+    p1.ap = 0
+    p1.bonusMoveAp = 3
+    p2.ap = 0
+    p2.bonusExtinguishAp = 3
+
+    expect(getMoveApCost(room, p1)).toBe(1)
+    expect(getMoveBudget(room, p1)).toBe(3)
+    expect(getExtinguishBudget(room, p2)).toBe(3)
+
+    // Untreated victim costs 2 AP to move
+    room.victims.push({
+      id: 901,
+      kind: 'man1',
+      location: 11,
+      status: 'revealed',
+      treated: false,
+      carriedBy: p1.id,
+      ledBy: null,
+    })
+    p1.carriedVictimId = 901
+    expect(getMoveApCost(room, p1)).toBe(2)
+
+    // Treated victim in Experienced mode costs 1 AP to move
+    room.victims[room.victims.length - 1].treated = true
+    expect(getMoveApCost(room, p1)).toBe(1)
+
+    // Hazmat always costs 2 AP to move
+    p1.carriedVictimId = null
+    p1.carriedHazmat = true
+    expect(getMoveApCost(room, p1)).toBe(2)
+  })
+
+  it('allows an Ambulance radio caller standing on the Ambulance bay to stay behind', () => {
+    const room = createInitialRoomState('amb-stay', 'Ambulance Stay Test', 'solo', [
+      makePlayer('p1', 'Alex', { role: 'paramedic' }),
+      makePlayer('p2', 'Blair', { role: 'driver' }),
+    ])
+    room.ruleset = 'experienced'
+    room.phase = 'playing'
+    room.vehicles.engineSpot = 'eng_tl'
+    room.vehicles.ambulanceSpot = 'amb_top'
+    const startAmbCell = getAmbulanceSpotConfig('amb_top', room.mapId).cells[0]
+    room.players[0].location = startAmbCell
+    room.players[0].ap = 4
+    room.victims.push({
+      id: 777,
+      kind: 'woman1',
+      location: startAmbCell,
+      status: 'revealed',
+      treated: false,
+      carriedBy: 'p1',
+      ledBy: null,
+    })
+    room.players[0].carriedVictimId = 777
+
+    const res = applyGameAction(
+      room,
+      { type: 'DRIVE_VEHICLE', vehicle: 'ambulance', spot: 'amb_right', riders: [] },
+      'p1',
+    )
+    expect(res.error).toBeNull()
+    expect(res.state.vehicles.ambulanceSpot).toBe('amb_right')
+    expect(res.state.players[0].location).toBe(startAmbCell)
+    expect(res.state.players[0].ap).toBe(2)
+    const carried = res.state.victims.find((v) => v.id === 777)
+    expect(carried?.status).toBe('revealed')
+    expect(carried?.carriedBy).toBe('p1')
   })
 })
 

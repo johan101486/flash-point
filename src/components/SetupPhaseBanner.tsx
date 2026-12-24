@@ -6,6 +6,7 @@ interface SetupPhaseBannerProps {
   step: ResolutionStep
   stepIndex: number
   isPlaying: boolean
+  docked?: boolean
   onPrev: () => void
   onTogglePlay: () => void
   onNext: () => void
@@ -17,6 +18,7 @@ export default function SetupPhaseBanner({
   step,
   stepIndex,
   isPlaying,
+  docked = false,
   onPrev,
   onTogglePlay,
   onNext,
@@ -40,21 +42,32 @@ export default function SetupPhaseBanner({
     <div
       role="region"
       aria-label="Setup phase playback controls"
-      className={`overflow-hidden rounded-md border bg-[#161B22]/95 shadow-[0_14px_34px_rgba(0,0,0,0.78)] backdrop-blur-md ${
-        isBlastStep ? 'border-red-500/70' : 'border-[#2A323D]'
-      }`}
+      className={
+        docked
+          ? 'flex flex-col gap-1.5 px-3 py-2.5 sm:px-3.5'
+          : `overflow-hidden rounded-md border bg-[#161B22]/95 shadow-[0_14px_34px_rgba(0,0,0,0.78)] backdrop-blur-md ${
+              isBlastStep ? 'border-red-500/70' : 'border-[#2A323D]'
+            }`
+      }
     >
-      <div className="cmd-hazard-stripe-h h-1 w-full opacity-90" aria-hidden="true" />
-      <div className="flex items-center justify-between gap-3 px-3 py-1.5">
-        <div className="flex min-w-0 items-center gap-2">
+      {!docked && <div className="cmd-hazard-stripe-h h-1 w-full opacity-90" aria-hidden="true" />}
+      <div className={`flex flex-wrap items-center justify-between gap-3 ${docked ? '' : 'px-3 py-1.5'}`}>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           {isBlastStep ? (
-            <Zap className="h-3.5 w-3.5 shrink-0 text-red-400" aria-hidden="true" />
+            <Zap className="h-4 w-4 shrink-0 text-red-400" aria-hidden="true" />
           ) : (
-            <Flame className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" aria-hidden="true" />
+            <Flame className="h-4 w-4 shrink-0 text-[#F59E0B]" aria-hidden="true" />
           )}
-          <span className="truncate font-display text-xs font-bold uppercase tracking-[0.09em] text-slate-100 tabular-nums sm:text-[13px]">
-            {labelText}
-          </span>
+          <div className="min-w-0">
+            <span className="block truncate font-display text-xs font-bold uppercase tracking-[0.09em] text-slate-100 tabular-nums sm:text-[13px]">
+              {labelText}
+            </span>
+            {docked && (
+              <p className="mt-0.5 truncate text-[11px] text-slate-300">
+                {step.narration}
+              </p>
+            )}
+          </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">

@@ -128,6 +128,7 @@ export function FirePhaseChipBadge({
 interface FirePhaseRecapBannerProps {
   sequence: ResolutionSequence
   actorName?: string | null
+  compact?: boolean
   onReplay: () => void
   onDismiss: () => void
   onHoverCells: (cells: number[] | null) => void
@@ -136,11 +137,82 @@ interface FirePhaseRecapBannerProps {
 export default function FirePhaseRecapBanner({
   sequence,
   actorName = null,
+  compact = false,
   onReplay,
   onDismiss,
   onHoverCells,
 }: FirePhaseRecapBannerProps) {
   const summary = summarizeFirePhase(sequence)
+
+  if (compact) {
+    return (
+      <div
+        role="region"
+        aria-label="Last fire phase summary"
+        className={`flex max-w-full flex-wrap items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] ${
+          summary.hasExplosion
+            ? 'border-red-500/45 bg-red-950/35'
+            : 'border-[#2A323D] bg-[#0F1319]/90'
+        }`}
+      >
+        <span
+          title={actorName ? `After ${actorName}: ${summary.headline}` : summary.headline}
+          className={`inline-flex shrink-0 items-center gap-1 font-display text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${
+            summary.hasExplosion ? 'text-red-200' : 'text-amber-300'
+          }`}
+        >
+          {summary.hasExplosion ? (
+            <Zap className="h-3 w-3 shrink-0" aria-hidden="true" />
+          ) : (
+            <Flame className="h-3 w-3 shrink-0" aria-hidden="true" />
+          )}
+          <span className="tabular-nums">Last Fire · T{summary.turnNumber}</span>
+        </span>
+
+        {summary.chips.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1">
+            {summary.chips.map((chip) => (
+              <FirePhaseChipBadge
+                key={chip.kind}
+                chip={chip}
+                interactive
+                onHoverCells={onHoverCells}
+              />
+            ))}
+          </div>
+        ) : (
+          <span className="truncate text-[10px] text-slate-400">{summary.headline}</span>
+        )}
+
+        <div className="flex shrink-0 items-center gap-1 pl-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              onHoverCells(null)
+              onReplay()
+            }}
+            title="Replay last Fire Phase"
+            className="inline-flex h-5 items-center gap-1 rounded border border-amber-400/50 bg-amber-500/15 px-1.5 text-[10px] font-semibold text-amber-100 transition-colors hover:bg-amber-500/25 whitespace-nowrap"
+          >
+            <RotateCcw className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+            Replay
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onHoverCells(null)
+              onDismiss()
+            }}
+            title="Dismiss recap"
+            aria-label="Dismiss last fire phase recap"
+            className="inline-flex h-5 w-5 items-center justify-center rounded border border-[#2A323D] text-slate-400 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-slate-100"
+          >
+            <X className="h-3 w-3" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div
