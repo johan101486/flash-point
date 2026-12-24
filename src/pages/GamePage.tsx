@@ -1234,22 +1234,6 @@ export default function GamePage({ mode }: GamePageProps) {
               />
             </div>
 
-            {isExperienced && (
-              <div className="mt-5 rounded-lg border border-slate-800/90 bg-slate-950/50 p-3.5">
-                <ScenarioPicker
-                  value={room.scenarios ?? []}
-                  compact
-                  onChange={(nextScenarios) => {
-                    if (mode === 'solo') {
-                      dispatch(setSoloScenarios(nextScenarios))
-                    } else {
-                      realtimeClient.setRoomScenarios(nextScenarios)
-                    }
-                  }}
-                />
-              </div>
-            )}
-
             <div className="mt-5">
               <p className="mb-2 text-xs font-medium text-slate-300">Map</p>
               <MapPicker
@@ -1264,6 +1248,23 @@ export default function GamePage({ mode }: GamePageProps) {
                 }}
               />
             </div>
+
+            {isExperienced && (
+              <div className="mt-4 rounded-lg border border-slate-800/90 bg-slate-950/50 px-3.5 py-2.5">
+                <ScenarioPicker
+                  value={room.scenarios ?? []}
+                  compact
+                  collapsible
+                  onChange={(nextScenarios) => {
+                    if (mode === 'solo') {
+                      dispatch(setSoloScenarios(nextScenarios))
+                    } else {
+                      realtimeClient.setRoomScenarios(nextScenarios)
+                    }
+                  }}
+                />
+              </div>
+            )}
 
             {mode === 'multiplayer' && (
               <div className="mt-5">

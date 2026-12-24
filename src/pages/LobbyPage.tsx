@@ -177,15 +177,6 @@ export default function LobbyPage() {
                 }}
               />
             </div>
-            {selectedRuleset === 'experienced' && (
-              <div className="mt-4 border-t border-slate-800/80 pt-4">
-                <ScenarioPicker
-                  value={selectedScenarios}
-                  onChange={setSelectedScenarios}
-                  compact
-                />
-              </div>
-            )}
           </section>
 
           <section className="rounded-xl border border-slate-800 bg-slate-900/75 p-5">
@@ -196,6 +187,16 @@ export default function LobbyPage() {
             <div className="mt-3">
               <MapPicker value={selectedMap} onChange={setSelectedMap} compact />
             </div>
+            {selectedRuleset === 'experienced' && (
+              <div className="mt-4 border-t border-slate-800/80 pt-3.5">
+                <ScenarioPicker
+                  value={selectedScenarios}
+                  onChange={setSelectedScenarios}
+                  compact
+                  collapsible
+                />
+              </div>
+            )}
           </section>
 
           <section className="rounded-xl border border-slate-800 bg-slate-900/75 p-5">
