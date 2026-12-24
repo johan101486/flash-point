@@ -2,89 +2,112 @@ import type { SoundCue } from '@/shared/types'
 
 let audioCtx: AudioContext | null = null
 
-function getAudioContext(): AudioContext | null {
+function getContext(): AudioContext | null {
   if (typeof window === 'undefined') return null
-  if (!audioCtx) {
-    const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (Ctor) audioCtx = new Ctor()
+  const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  if (!Ctor) return null
+  if (!audioCtx) audioCtx = new Ctor()
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => undefined)
   }
   return audioCtx
 }
 
-function playTone(freq: number, duration: number, type: OscillatorType = 'triangle', gainPeak = 0.08) {
-  const ctx = getAudioContext()
-  if (!ctx) return
-  if (ctx.state === 'suspended') {
-    ctx.resume().catch(() => {})
-  }
+function playTone(
+  ctx: AudioContext,
+  freqStart: number,
+  freqEnd: number,
+  duration: number,
+  type: OscillatorType,
+  gainPeak: number,
+  delay = 0,
+): void {
+  const now = ctx.currentTime + delay
   const osc = ctx.createOscillator()
   const gain = ctx.createGain()
   osc.type = type
-  osc.frequency.setValueAtTime(freq, ctx.currentTime)
-  gain.gain.setValueAtTime(0.001, ctx.currentTime)
-  gain.gain.exponentialRampToValueAtTime(gainPeak, ctx.currentTime + 0.015)
-  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration)
+  osc.frequency.setValueAtTime(freqStart, now)
+  if (freqEnd !== freqStart) {
+    osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration)
+  }
+  gain.gain.setValueAtTime(0.0001, now)
+  gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.015)
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration)
   osc.connect(gain)
   gain.connect(ctx.destination)
-  osc.start()
-  osc.stop(ctx.currentTime + duration + 0.02)
+  osc.start(now)
+  osc.stop(now + duration + 0.02)
 }
 
-export function playSoundCue(cue: SoundCue | null | undefined, enabled = true): void {
-  if (!enabled || !cue) return
+export function playSound(cue: SoundCue | null | undefined, muted: boolean): void {
+  if (!cue || muted) return
+  const ctx = getContext()
+  if (!ctx) return
+
   try {
     switch (cue) {
       case 'move':
-        playTone(320, 0.07, 'sine', 0.04)
-        break
-      case 'extinguish':
-        playTone(520, 0.14, 'triangle', 0.05)
-        break
-      case 'chop':
-        playTone(160, 0.11, 'square', 0.05)
+        playTone(ctx, 280, 340, 0.09, 'triangle', 0.08)
         break
       case 'door':
-        playTone(240, 0.08, 'triangle', 0.04)
+        playTone(ctx, 220, 160, 0.12, 'square', 0.05)
+        break
+      case 'chop':
+        playTone(ctx, 180, 90, 0.14, 'sawtooth', 0.07)
+        break
+      case 'extinguish':
+        playTone(ctx, 520, 300, 0.16, 'sine', 0.07)
         break
       case 'pickup':
-        playTone(580, 0.12, 'sine', 0.06)
+        playTone(ctx, 420, 560, 0.12, 'triangle', 0.08)
         break
       case 'rescue':
-        playTone(523, 0.12, 'sine', 0.07)
-        window.setTimeout(() => playTone(659, 0.18, 'sine', 0.07), 90)
+        playTone(ctx, 440, 440, 0.1, 'triangle', 0.09, 0)
+        playTone(ctx, 554, 554, 0.1, 'triangle', 0.09, 0.09)
+        playTone(ctx, 659, 659, 0.18, 'triangle', 0.1, 0.18)
         break
       case 'explosion':
-        playTone(92, 0.34, 'sawtooth', 0.11)
+        playTone(ctx, 140, 45, 0.35, 'sawtooth', 0.11)
         break
-      case 'smoke':
-        playTone(210, 0.14, 'sine', 0.04)
+      case 'knockdown':
+        playTone(ctx, 300, 110, 0.28, 'sawtooth', 0.08)
         break
-      case 'fire':
-      case 'flashover':
-        playTone(280, 0.18, 'sawtooth', 0.06)
+      case 'turn':
+        playTone(ctx, 360, 420, 0.1, 'sine', 0.05)
         break
-      case 'win':
-        playTone(523, 0.14, 'triangle', 0.08)
-        window.setTimeout(() => playTone(659, 0.14, 'triangle', 0.08), 110)
-        window.setTimeout(() => playTone(784, 0.28, 'triangle', 0.09), 220)
+      case 'undo':
+        playTone(ctx, 390, 260, 0.1, 'triangle', 0.06)
         break
-      case 'lose':
-        playTone(220, 0.2, 'sawtooth', 0.08)
-        window.setTimeout(() => playTone(165, 0.32, 'sawtooth', 0.08), 170)
+      case 'scan':
+        playTone(ctx, 640, 880, 0.16, 'sine', 0.06)
+        break
+      case 'defuse':
+        playTone(ctx, 500, 680, 0.14, 'triangle', 0.07)
+        break
+      case 'deckgun':
+        playTone(ctx, 260, 120, 0.24, 'sawtooth', 0.09)
+        break
+      case 'drive':
+        playTone(ctx, 160, 210, 0.22, 'sawtooth', 0.05)
         break
       case 'swap':
-      case 'drive':
-      case 'turn':
-        playTone(400, 0.09, 'triangle', 0.05)
+        playTone(ctx, 380, 520, 0.12, 'sine', 0.06)
+        break
+      case 'win':
+        playTone(ctx, 523, 523, 0.12, 'triangle', 0.1, 0)
+        playTone(ctx, 659, 659, 0.12, 'triangle', 0.1, 0.12)
+        playTone(ctx, 784, 784, 0.12, 'triangle', 0.1, 0.24)
+        playTone(ctx, 1046, 1046, 0.32, 'triangle', 0.11, 0.36)
+        break
+      case 'lose':
+        playTone(ctx, 330, 260, 0.22, 'sawtooth', 0.07, 0)
+        playTone(ctx, 240, 150, 0.38, 'sawtooth', 0.08, 0.22)
         break
       case 'error':
-        playTone(150, 0.14, 'square', 0.05)
-        break
-      case 'alert':
-        playTone(620, 0.12, 'sine', 0.06)
+        playTone(ctx, 180, 140, 0.11, 'square', 0.05)
         break
     }
   } catch {
-    // Ignore autoplay errors
+    // Ignore autoplay/device audio restrictions
   }
 }

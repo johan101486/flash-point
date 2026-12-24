@@ -1,10 +1,22 @@
-export type GameMode = 'solo' | 'multiplayer'
 export type GamePhase = 'waiting' | 'playing' | 'finished'
+export type GameMode = 'solo' | 'multiplayer'
 export type GameOutcome = 'won' | 'lost' | null
+export type MapId = 'classic' | 'beach' | 'brownstone' | 'highrise'
 export type Ruleset = 'family' | 'experienced'
 export type Difficulty = 'recruit' | 'veteran' | 'heroic'
-export type MapId = 'classic' | 'beach' | 'brownstone' | 'highrise'
-
+export type FireEngineSpotId = 'eng_tl' | 'eng_tr' | 'eng_br' | 'eng_bl'
+export type AmbulanceSpotId = 'amb_top' | 'amb_right' | 'amb_bottom' | 'amb_left'
+export type QuadrantId = 0 | 1 | 2 | 3
+export type DeckGunRerollTarget = 'red' | 'black' | 'both'
+export type ScenarioId =
+  | 'lone_engine'
+  | 'unmarked_hazards'
+  | 'overtaking_arsonist'
+  | 'murphy_strikes'
+  | 'original_hero'
+  | 'friend_in_need'
+  | 'hotter_spot'
+  | 'save_structure'
 export type SpecialistRoleId =
   | 'generalist'
   | 'cafs'
@@ -16,16 +28,31 @@ export type SpecialistRoleId =
   | 'captain'
   | 'engineer'
 
-export type ScenarioId =
-  | 'lone_engine'
-  | 'murphy_strikes'
-  | 'save_structure'
-  | 'extra_hot_spots'
-  | 'hazmat_emergency'
-
+export type HazardKind = 'smoke' | 'fire'
 export type BoundaryKind = 'wall' | 'door'
-export type BoundaryStatus = 0 | 1 | 2 // wall: 0=intact,1=damaged,2=destroyed; door: 0=closed,1=open,2=destroyed
+export type BoundaryStatus = 0 | 1 | 2 // wall: 0 intact, 1 damaged, 2 destroyed | door: 0 closed, 1 open, 2 destroyed
 export type WallGrade = 'standard' | 'light' | 'reinforced' | 'shared'
+
+export type VictimKind =
+  | 'man1'
+  | 'man2'
+  | 'man3'
+  | 'woman1'
+  | 'woman2'
+  | 'woman3'
+  | 'child1'
+  | 'child2'
+  | 'dog'
+  | 'cat'
+  | 'falseAlarm'
+
+export type VictimStatus =
+  | 'hidden'
+  | 'unrevealed'
+  | 'revealed'
+  | 'saved'
+  | 'lost'
+  | 'falseAlarm'
 
 export interface Boundary {
   key: string
@@ -37,28 +64,6 @@ export interface Boundary {
   isElevatorDoor?: boolean
 }
 
-export type HazardKind = 'smoke' | 'fire'
-
-export type VictimStatus =
-  | 'hidden'
-  | 'unrevealed'
-  | 'revealed'
-  | 'saved'
-  | 'lost'
-  | 'falseAlarm'
-
-export type VictimKind =
-  | 'man1'
-  | 'man2'
-  | 'woman1'
-  | 'woman2'
-  | 'child1'
-  | 'child2'
-  | 'dog'
-  | 'cat'
-  | 'elder'
-  | 'falseAlarm'
-
 export interface Victim {
   id: number
   kind: VictimKind
@@ -69,17 +74,17 @@ export interface Victim {
   treated?: boolean
 }
 
-export type FireEngineSpotId = 'eng_tl' | 'eng_tr' | 'eng_br' | 'eng_bl'
-export type AmbulanceSpotId = 'amb_top' | 'amb_right' | 'amb_bottom' | 'amb_left'
-export type QuadrantId = 0 | 1 | 2 | 3
-export type DeckGunRerollTarget = 'red' | 'black' | 'both'
+export interface VehicleRiderChoice {
+  playerId: string
+  slot: 0 | 1
+}
 
 export interface VehicleState {
   engineSpot: FireEngineSpotId | null
   ambulanceSpot: AmbulanceSpotId | null
 }
 
-export interface PendingDeckGunShot {
+export interface PendingDeckGun {
   shooterId: string
   quadrant: QuadrantId
   redDie: number
@@ -101,11 +106,11 @@ export interface Player {
   name: string
   avatar: string
   role?: SpecialistRoleId
-  location: number // -1 = undeployed
+  location: number // -1 until placed on an exterior cell
   ap: number
-  bonusMoveAp: number
-  bonusExtinguishAp: number
-  bonusCommandAp: number
+  bonusMoveAp?: number
+  bonusExtinguishAp?: number
+  bonusCommandAp?: number
   carriedVictimId: number | null
   ledVictimId?: number | null
   carriedHazmat?: boolean
@@ -116,6 +121,7 @@ export interface Player {
 }
 
 export type EventSeverity = 'info' | 'success' | 'warning' | 'danger'
+
 export type EventCategory = 'move' | 'hazard' | 'rescue' | 'team'
 
 export interface EventEntry {
@@ -147,51 +153,51 @@ export interface TurnEffects {
   hazmatBlasts?: number[]
 }
 
-export type SoundCue =
-  | 'move'
-  | 'extinguish'
-  | 'chop'
-  | 'door'
-  | 'pickup'
-  | 'rescue'
-  | 'explosion'
-  | 'smoke'
-  | 'fire'
-  | 'flashover'
-  | 'win'
-  | 'lose'
-  | 'turn'
-  | 'swap'
-  | 'drive'
-  | 'error'
-  | 'alert'
+export interface UndoSnapshot {
+  players: Player[]
+  boundaries: Record<string, Boundary>
+  hazards: Record<number, HazardKind>
+  victims: Victim[]
+  hotSpots?: number[]
+  hotSpotReserve?: number
+  hazmatCells?: number[]
+  vehicles?: VehicleState
+  turnActionTaken?: boolean
+  startedOnEngineBay?: boolean
+  commandApSpentOnCafs?: number
+  lastTurnEffects: TurnEffects
+  lastExplosionCell: number | null
+  destroyedElevators?: number[]
+  hazmatsRetrieved?: number
+  clearedHotSpots?: number
+}
 
 export type ResolutionStepPhase =
   | 'setup_fire'
   | 'setup_explosion'
-  | 'setup_hotspot'
   | 'setup_hazmat'
   | 'setup_poi'
+  | 'setup_hotspot'
   | 'fire_roll'
   | 'smoke'
   | 'ignite'
   | 'explosion'
-  | 'hazmat_blast'
-  | 'elevator_destroyed'
   | 'flashover'
+  | 'hazmat_blast'
   | 'flare_up'
   | 'hotspot_placed'
+  | 'exterior_cleanup'
   | 'knockdown'
   | 'victim_lost'
   | 'false_alarm'
-  | 'exterior_cleanup'
   | 'poi_spawn'
   | 'poi_redirect'
+  | 'elevator_destroyed'
 
 export interface ResolutionStepLink {
   from: number
   to: number
-  kind?: 'blast' | 'spread' | 'redirect'
+  kind: 'shockwave' | 'redirect' | 'chain'
 }
 
 export interface ResolutionStepSnapshot {
@@ -240,22 +246,6 @@ export interface ResolutionSequence {
   steps: ResolutionStep[]
 }
 
-export interface UndoSnapshot {
-  players: Player[]
-  boundaries: Record<string, Boundary>
-  hazards: Record<number, HazardKind>
-  hotSpots: number[]
-  hotSpotReserve: number
-  hazmatCells: number[]
-  victims: Victim[]
-  vehicles: VehicleState
-  turnActionTaken: boolean
-  commandApSpentOnCafs: number
-  hazmatsRetrieved: number
-  clearedHotSpots: number
-  eventLogLen: number
-}
-
 export interface RoomState {
   id: string
   name: string
@@ -270,61 +260,132 @@ export interface RoomState {
   hazards: Record<number, HazardKind>
   hotSpots: number[]
   hotSpotCap: number
-  hotSpotReserve: number
+  hotSpotReserve?: number
   hazmatCells: number[]
   vehicles: VehicleState
-  pendingDeckGun: PendingDeckGunShot | null
+  pendingDeckGun?: PendingDeckGun | null
   victims: Victim[]
   currentPlayerIndex: number
   turnNumber: number
-  turnActionTaken: boolean
-  startedOnEngineBay: boolean
-  commandApSpentOnCafs: number
+  turnActionTaken?: boolean
+  startedOnEngineBay?: boolean
+  commandApSpentOnCafs?: number
   outcome: GameOutcome
   outcomeReason: string | null
   eventLog: EventEntry[]
   chatMessages: ChatMessage[]
   lastExplosionCell: number | null
   lastTurnEffects: TurnEffects
-  scenarios: ScenarioId[]
-  destroyedElevators: number[]
-  hazmatsRetrieved: number
-  clearedHotSpots: number
-  undoStack?: UndoSnapshot[]
+  undoStack: UndoSnapshot[]
+  scenarios?: ScenarioId[]
+  destroyedElevators?: number[]
+  hazmatsRetrieved?: number
+  clearedHotSpots?: number
   setupSteps?: ResolutionSequence | null
-  lastResolution?: ResolutionSequence | null
+  updatedAt: number
+}
+
+export interface RoomSummary {
+  id: string
+  name: string
+  mapId: MapId
+  ruleset: Ruleset
+  difficulty: Difficulty
+  phase: GamePhase
+  playerCount: number
+  maxPlayers: number
+  turnNumber: number
   updatedAt: number
 }
 
 export type GameAction =
-  | { type: 'START_GAME' }
-  | { type: 'RESET_GAME' }
-  | { type: 'SET_MAP'; mapId: MapId }
-  | { type: 'SET_RULESET'; ruleset: Ruleset; difficulty?: Difficulty }
-  | { type: 'SET_SCENARIOS'; scenarios: ScenarioId[] }
-  | { type: 'DEPLOY'; cell: number }
-  | { type: 'MOVE'; to: number }
-  | { type: 'EXTINGUISH'; cell: number; amount: 1 | 2 }
+  | { type: 'PLACE_PLAYER'; location: number }
+  | { type: 'MOVE_PLAYER'; location: number }
   | { type: 'TOGGLE_DOOR'; key: string }
-  | { type: 'CHOP_WALL'; key: string }
-  | { type: 'REPAIR_WALL'; key: string }
-  | { type: 'CLEAR_HOTSPOT' }
-  | { type: 'PICKUP_VICTIM'; victimId: number }
-  | { type: 'DROP_VICTIM' }
-  | { type: 'LEAD_VICTIM'; victimId: number }
-  | { type: 'STOP_LEADING' }
+  | { type: 'DAMAGE_WALL'; key: string }
+  | { type: 'EXTINGUISH'; location: number; full?: boolean }
+  | { type: 'TOGGLE_CARRY_VICTIM'; victimId: number }
+  | { type: 'TOGGLE_LEAD_VICTIM'; victimId: number }
   | { type: 'TREAT_VICTIM'; victimId: number }
-  | { type: 'TREAT_PLAYER'; targetPlayerId: string }
-  | { type: 'PICKUP_HAZMAT' }
-  | { type: 'DROP_HAZMAT' }
-  | { type: 'DISPOSE_HAZMAT' }
-  | { type: 'SCAN_POI'; cell: number }
-  | { type: 'COMMAND_MOVE'; targetPlayerId: string; to: number }
+  | { type: 'THERMAL_SCAN'; location: number }
+  | { type: 'DEFUSE_HAZMAT'; location: number }
+  | { type: 'TOGGLE_CARRY_HAZMAT' }
   | { type: 'SWAP_ROLE'; role: SpecialistRoleId }
   | { type: 'PLACE_VEHICLE'; vehicle: 'engine' | 'ambulance'; spot: FireEngineSpotId | AmbulanceSpotId }
-  | { type: 'DRIVE_VEHICLE'; vehicle: 'engine' | 'ambulance'; spot: FireEngineSpotId | AmbulanceSpotId }
+  | {
+      type: 'DRIVE_VEHICLE'
+      vehicle: 'engine' | 'ambulance'
+      spot: FireEngineSpotId | AmbulanceSpotId
+      riders?: VehicleRiderChoice[]
+    }
   | { type: 'ROLL_DECK_GUN' }
   | { type: 'REROLL_DECK_GUN'; die: DeckGunRerollTarget }
   | { type: 'CONFIRM_DECK_GUN' }
+  | { type: 'COMMAND_MOVE'; targetPlayerId: string; location: number }
+  | { type: 'COMMAND_DOOR'; targetPlayerId: string; key: string }
+  | { type: 'CLEAR_HOT_SPOT' }
+  | { type: 'REPAIR_WALL'; key: string }
+  | { type: 'LOBBY_TRANSIT'; location: number }
+  | { type: 'LADDER_MOVE'; location: number }
+  | { type: 'TREAT_PLAYER'; targetPlayerId: string }
   | { type: 'UNDO_ACTION' }
   | { type: 'END_TURN' }
+
+export interface ApplyActionResult {
+  state: RoomState
+  error: string | null
+  soundCue: SoundCue | null
+  resolutionSteps?: ResolutionSequence | null
+}
+
+export type SoundCue =
+  | 'move'
+  | 'door'
+  | 'chop'
+  | 'extinguish'
+  | 'pickup'
+  | 'rescue'
+  | 'explosion'
+  | 'knockdown'
+  | 'turn'
+  | 'undo'
+  | 'scan'
+  | 'defuse'
+  | 'deckgun'
+  | 'drive'
+  | 'swap'
+  | 'win'
+  | 'lose'
+  | 'error'
+
+export type ClientMessage =
+  | { type: 'lobby:subscribe' }
+  | {
+      type: 'lobby:create'
+      name: string
+      playerName: string
+      avatar: string
+      mapId?: MapId
+      ruleset?: Ruleset
+      difficulty?: Difficulty
+      scenarios?: ScenarioId[]
+    }
+  | { type: 'room:join'; roomId: string; playerId?: string; playerName: string; avatar: string }
+  | { type: 'room:leave' }
+  | { type: 'room:updateProfile'; playerName: string; avatar: string }
+  | { type: 'room:setMap'; mapId: MapId }
+  | { type: 'room:setRuleset'; ruleset: Ruleset; difficulty: Difficulty }
+  | { type: 'room:setScenarios'; scenarios: ScenarioId[] }
+  | { type: 'room:start' }
+  | { type: 'room:reset' }
+  | { type: 'game:action'; action: GameAction }
+  | { type: 'chat:send'; text: string }
+  | { type: 'ping' }
+
+export type ServerMessage =
+  | { type: 'lobby:update'; rooms: RoomSummary[] }
+  | { type: 'room:joined'; roomId: string; playerId: string; state: RoomState }
+  | { type: 'room:state'; state: RoomState; soundCue?: SoundCue | null; resolutionSteps?: ResolutionSequence | null }
+  | { type: 'chat:message'; message: ChatMessage; roomId: string }
+  | { type: 'room:error'; message: string }
+  | { type: 'pong' }

@@ -1,303 +1,548 @@
-import http from 'http'
-import path from 'path'
-import { fileURLToPath } from 'url'
 import express from 'express'
+import http from 'node:http'
+import crypto from 'node:crypto'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { WebSocket, WebSocketServer } from 'ws'
-import { getRoleFromAvatar, MAX_PLAYERS, STARTING_AP } from './src/shared/constants'
-import { applyGameAction, createRoomState, initializePlayerForRuleset } from './src/shared/engine'
-import { sanitizeRestoredMultiplayerRoom } from './src/shared/sessions'
-import type { GameAction, Player, RoomState } from './src/shared/types'
 import {
-  isValidRoomId,
-  MAX_CHAT_LENGTH,
-  MAX_NAME_LENGTH,
-  MAX_ROOM_NAME_LENGTH,
-  sanitizeAvatar,
-  sanitizeDifficulty,
-  sanitizeMapId,
-  sanitizeRuleset,
-  sanitizeScenarios,
-  sanitizeText,
-} from './src/shared/validation'
+  DEFAULT_AVATAR,
+  DEFAULT_DIFFICULTY,
+  DEFAULT_RULESET,
+  getRoleFromAvatar,
+  MAX_CHAT_MESSAGES,
+  MAX_PLAYERS,
+  MIN_MULTIPLAYER_PLAYERS,
+  STARTING_AP,
+} from './src/shared/constants.ts'
+import {
+  applyGameAction,
+  createInitialRoomState,
+  initializePlayerForRuleset,
+  rebuildBoardForSettings,
+  resetRoomState,
+  toRoomSummary,
+} from './src/shared/engine.ts'
+import { sanitizeRestoredMultiplayerRoom } from './src/shared/sessions.ts'
+import type { ChatMessage, ClientMessage, Player, ResolutionSequence, RoomState, ServerMessage, SoundCue } from './src/shared/types.ts'
+import { isValidRoomId, parseClientMessage } from './src/shared/validation.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const PORT = Number(process.env.PORT ?? 3000)
-const IS_PROD = process.env.NODE_ENV === 'production'
+const PORT = Number(process.env.PORT) || 3000
+const HOST = '0.0.0.0'
+const MAX_ROOMS = 40
+const IDLE_ROOM_TTL_MS = 1000 * 60 * 60 * 2 // 2 hours
+const MESSAGE_WINDOW_MS = 1000
+const MAX_MESSAGES_PER_WINDOW = 20
+
+interface ClientSession {
+  socket: WebSocket
+  playerId: string | null
+  roomId: string | null
+  lobbySubscribed: boolean
+  rateWindowStart: number
+  rateCount: number
+}
 
 const rooms = new Map<string, RoomState>()
-const roomClients = new Map<string, Map<WebSocket, string>>()
-const socketRoom = new Map<WebSocket, { roomId: string; playerId: string }>()
-let playerSeq = 0
+const sessions = new Set<ClientSession>()
+const roomClients = new Map<string, Set<ClientSession>>()
 
-function makeRoomId(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  let id = ''
-  for (let i = 0; i < 6; i++) {
-    id += chars[Math.floor(Math.random() * chars.length)]
+function seedDefaultRooms(): void {
+  const presets = [
+    { id: 'engine-house-1', name: 'Engine House 1', mapId: 'classic' as const },
+    { id: 'harbor-station', name: 'Harbor Station', mapId: 'beach' as const },
+  ]
+  for (const preset of presets) {
+    if (!rooms.has(preset.id)) {
+      rooms.set(
+        preset.id,
+        createInitialRoomState(preset.id, preset.name, 'multiplayer', [], Math.random, preset.mapId),
+      )
+    }
   }
-  return id
 }
 
-function getRoomList() {
+function makeShortId(prefix: string): string {
+  return `${prefix}-${crypto.randomBytes(4).toString('hex')}`
+}
+
+function sendJson(socket: WebSocket, payload: ServerMessage): void {
+  if (socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify(payload))
+  }
+}
+
+function getRoomSummaries() {
   return Array.from(rooms.values())
     .sort((a, b) => b.updatedAt - a.updatedAt)
-    .map((r) => ({
-      id: r.id,
-      name: r.name,
-      mapId: r.mapId,
-      ruleset: r.ruleset,
-      difficulty: r.difficulty,
-      phase: r.phase,
-      playerCount: r.players.length,
-      maxPlayers: MAX_PLAYERS,
-    }))
+    .map(toRoomSummary)
 }
 
-function broadcastRoomList(wss: WebSocketServer) {
-  const payload = JSON.stringify({ type: 'ROOM_LIST', rooms: getRoomList() })
-  for (const client of wss.clients) {
-    if (client.readyState === WebSocket.OPEN) {
-      client.send(payload)
+function broadcastLobby(): void {
+  const payload: ServerMessage = { type: 'lobby:update', rooms: getRoomSummaries() }
+  for (const session of sessions) {
+    if (session.lobbySubscribed) {
+      sendJson(session.socket, payload)
     }
   }
 }
 
-function broadcastRoomState(roomId: string, soundCue?: string | null) {
+function broadcastRoomState(
+  room: RoomState,
+  soundCue?: SoundCue | null,
+  resolutionSteps?: ResolutionSequence | null,
+): void {
+  const members = roomClients.get(room.id)
+  if (!members) return
+  const payload: ServerMessage = {
+    type: 'room:state',
+    state: room,
+    soundCue: soundCue ?? null,
+    resolutionSteps: resolutionSteps ?? null,
+  }
+  for (const member of members) {
+    sendJson(member.socket, payload)
+  }
+}
+
+function broadcastChatMessage(roomId: string, message: ChatMessage): void {
+  const members = roomClients.get(roomId)
+  if (!members) return
+  const payload: ServerMessage = { type: 'chat:message', roomId, message }
+  for (const member of members) {
+    sendJson(member.socket, payload)
+  }
+}
+
+function detachFromRoom(session: ClientSession): void {
+  if (!session.roomId) return
+  const roomId = session.roomId
+  const playerId = session.playerId
+  session.roomId = null
+
+  const members = roomClients.get(roomId)
+  if (members) {
+    members.delete(session)
+    if (members.size === 0) {
+      roomClients.delete(roomId)
+    }
+  }
+
   const room = rooms.get(roomId)
-  const clients = roomClients.get(roomId)
-  if (!room || !clients) return
-  for (const [ws, playerId] of clients.entries()) {
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'ROOM_STATE', room, playerId, soundCue: soundCue ?? null }))
+  if (room && playerId) {
+    const player = room.players.find((p) => p.id === playerId)
+    if (player) {
+      // Only mark disconnected if no other socket holds this player ID
+      const stillConnected = Array.from(members ?? []).some((m) => m.playerId === playerId)
+      if (!stillConnected) {
+        player.connected = false
+        room.revision += 1
+        room.updatedAt = Date.now()
+        broadcastRoomState(room)
+        broadcastLobby()
+      }
     }
   }
 }
 
-async function startServer() {
+function attachToRoom(session: ClientSession, room: RoomState, requestedPlayerId: string | undefined, playerName: string, avatar: string): void {
+  detachFromRoom(session)
+
+  let player = requestedPlayerId
+    ? room.players.find((p) => p.id === requestedPlayerId)
+    : undefined
+
+  if (!player && room.phase !== 'waiting' && playerName) {
+    const lowerName = playerName.trim().toLowerCase()
+    player = room.players.find(
+      (p) => !p.connected && p.name.trim().toLowerCase() === lowerName,
+    )
+  }
+
+  if (player) {
+    player.connected = true
+    player.name = playerName || player.name
+    player.avatar = avatar || player.avatar
+  } else {
+    if (room.players.length >= MAX_PLAYERS) {
+      sendJson(session.socket, { type: 'room:error', message: 'This room is full (6 players maximum).' })
+      return
+    }
+    if (room.phase !== 'waiting') {
+      // Allow rejoining only when seat exists, otherwise reject new players mid-game
+      sendJson(session.socket, { type: 'room:error', message: 'This game is already in progress. Try another lobby or reset it.' })
+      return
+    }
+    const chosenAvatar = avatar || DEFAULT_AVATAR
+    const newPlayer: Player = initializePlayerForRuleset(
+      {
+        id: requestedPlayerId && requestedPlayerId.startsWith('p-') ? requestedPlayerId : makeShortId('p'),
+        name: playerName || 'Firefighter',
+        avatar: chosenAvatar,
+        role: getRoleFromAvatar(chosenAvatar),
+        location: -1,
+        ap: STARTING_AP,
+        bonusMoveAp: 0,
+        bonusExtinguishAp: 0,
+        bonusCommandAp: 0,
+        carriedVictimId: null,
+        carriedHazmat: false,
+        connected: true,
+      },
+      room.ruleset,
+    )
+    room.players.push(newPlayer)
+    player = newPlayer
+  }
+
+  room.revision += 1
+  room.updatedAt = Date.now()
+
+  session.roomId = room.id
+  session.playerId = player.id
+
+  let members = roomClients.get(room.id)
+  if (!members) {
+    members = new Set<ClientSession>()
+    roomClients.set(room.id, members)
+  }
+  members.add(session)
+
+  sendJson(session.socket, {
+    type: 'room:joined',
+    roomId: room.id,
+    playerId: player.id,
+    state: room,
+  })
+  broadcastRoomState(room)
+  broadcastLobby()
+}
+
+function pruneIdleRooms(): void {
+  const now = Date.now()
+  let changed = false
+  for (const [id, room] of rooms.entries()) {
+    if (id === 'engine-house-1' || id === 'harbor-station') continue
+    const activeMembers = roomClients.get(id)?.size ?? 0
+    if (activeMembers === 0 && now - room.updatedAt > IDLE_ROOM_TTL_MS) {
+      rooms.delete(id)
+      changed = true
+    }
+  }
+  if (changed) broadcastLobby()
+}
+
+function handleClientMessage(session: ClientSession, msg: ClientMessage): void {
+  switch (msg.type) {
+    case 'ping': {
+      sendJson(session.socket, { type: 'pong' })
+      return
+    }
+
+    case 'lobby:subscribe': {
+      session.lobbySubscribed = true
+      sendJson(session.socket, { type: 'lobby:update', rooms: getRoomSummaries() })
+      return
+    }
+
+    case 'lobby:create': {
+      if (rooms.size >= MAX_ROOMS) {
+        sendJson(session.socket, { type: 'room:error', message: 'Server room limit reached. Join an existing room.' })
+        return
+      }
+      const id = makeShortId('room')
+      const room = createInitialRoomState(
+        id,
+        msg.name,
+        'multiplayer',
+        [],
+        Math.random,
+        msg.mapId ?? 'classic',
+        msg.ruleset ?? DEFAULT_RULESET,
+        msg.difficulty ?? DEFAULT_DIFFICULTY,
+        undefined,
+        msg.scenarios ?? [],
+      )
+      rooms.set(id, room)
+      attachToRoom(session, room, undefined, msg.playerName, msg.avatar)
+      return
+    }
+
+    case 'room:join': {
+      let room = rooms.get(msg.roomId)
+      if (!room) {
+        if (!isValidRoomId(msg.roomId)) {
+          sendJson(session.socket, { type: 'room:error', message: 'Invalid room ID.' })
+          return
+        }
+        if (rooms.size >= MAX_ROOMS) {
+          sendJson(session.socket, { type: 'room:error', message: 'Room not found and server room limit reached.' })
+          return
+        }
+        room = createInitialRoomState(msg.roomId, `Room ${msg.roomId}`, 'multiplayer')
+        rooms.set(msg.roomId, room)
+      }
+      attachToRoom(session, room, msg.playerId, msg.playerName, msg.avatar)
+      return
+    }
+
+    case 'room:leave': {
+      detachFromRoom(session)
+      return
+    }
+
+    case 'room:updateProfile': {
+      if (!session.roomId || !session.playerId) return
+      const room = rooms.get(session.roomId)
+      if (!room) return
+      const player = room.players.find((p) => p.id === session.playerId)
+      if (!player) return
+      player.name = msg.playerName
+      player.avatar = msg.avatar
+      if (room.phase === 'waiting') {
+        player.role = getRoleFromAvatar(msg.avatar)
+        const updated = initializePlayerForRuleset(player, room.ruleset)
+        Object.assign(player, updated)
+      }
+      room.revision += 1
+      room.updatedAt = Date.now()
+      broadcastRoomState(room)
+      return
+    }
+
+    case 'room:setMap': {
+      if (!session.roomId || !session.playerId) return
+      const room = rooms.get(session.roomId)
+      if (!room || room.phase !== 'waiting') return
+      const isMember = room.players.some((p) => p.id === session.playerId)
+      if (!isMember) return
+      if (room.mapId === msg.mapId) return
+      room.mapId = msg.mapId
+      rebuildBoardForSettings(room)
+      broadcastRoomState(room)
+      broadcastLobby()
+      return
+    }
+
+    case 'room:setRuleset': {
+      if (!session.roomId || !session.playerId) return
+      const room = rooms.get(session.roomId)
+      if (!room || room.phase !== 'waiting') return
+      const isMember = room.players.some((p) => p.id === session.playerId)
+      if (!isMember) return
+      if (room.ruleset === msg.ruleset && room.difficulty === msg.difficulty) return
+      room.ruleset = msg.ruleset
+      room.difficulty = msg.difficulty
+      rebuildBoardForSettings(room)
+      broadcastRoomState(room)
+      broadcastLobby()
+      return
+    }
+
+    case 'room:setScenarios': {
+      if (!session.roomId || !session.playerId) return
+      const room = rooms.get(session.roomId)
+      if (!room || room.phase !== 'waiting') return
+      const isMember = room.players.some((p) => p.id === session.playerId)
+      if (!isMember) return
+      room.scenarios = msg.scenarios
+      rebuildBoardForSettings(room)
+      broadcastRoomState(room)
+      broadcastLobby()
+      return
+    }
+
+    case 'room:start': {
+      if (!session.roomId || !session.playerId) return
+      const room = rooms.get(session.roomId)
+      if (!room) return
+      if (room.phase !== 'waiting') return
+      if (room.players.length < MIN_MULTIPLAYER_PLAYERS) {
+        sendJson(session.socket, {
+          type: 'room:error',
+          message: `Wait for at least ${MIN_MULTIPLAYER_PLAYERS} firefighters to start multiplayer.`,
+        })
+        return
+      }
+      room.phase = 'playing'
+      room.revision += 1
+      room.updatedAt = Date.now()
+      broadcastRoomState(room, 'turn')
+      broadcastLobby()
+      return
+    }
+
+    case 'room:reset': {
+      if (!session.roomId || !session.playerId) return
+      const room = rooms.get(session.roomId)
+      if (!room) return
+      const isMember = room.players.some((p) => p.id === session.playerId)
+      if (!isMember) return
+      const reset = resetRoomState(room)
+      rooms.set(room.id, reset)
+      broadcastRoomState(reset, 'turn')
+      broadcastLobby()
+      return
+    }
+
+    case 'game:action': {
+      if (!session.roomId || !session.playerId) {
+        sendJson(session.socket, { type: 'room:error', message: 'Join a room first.' })
+        return
+      }
+      const room = rooms.get(session.roomId)
+      if (!room) {
+        sendJson(session.socket, { type: 'room:error', message: 'Room no longer exists.' })
+        return
+      }
+      const result = applyGameAction(room, msg.action, session.playerId)
+      if (result.error) {
+        sendJson(session.socket, { type: 'room:error', message: result.error })
+        return
+      }
+      rooms.set(room.id, result.state)
+      broadcastRoomState(result.state, result.soundCue, result.resolutionSteps)
+      if (result.state.phase !== room.phase || result.state.turnNumber !== room.turnNumber) {
+        broadcastLobby()
+      }
+      return
+    }
+
+    case 'chat:send': {
+      if (!session.roomId || !session.playerId) return
+      const room = rooms.get(session.roomId)
+      if (!room) return
+      const player = room.players.find((p) => p.id === session.playerId)
+      if (!player) return
+      const message: ChatMessage = {
+        id: makeShortId('msg'),
+        playerId: player.id,
+        senderName: player.name,
+        avatar: player.avatar,
+        text: msg.text,
+        timestamp: Date.now(),
+      }
+      room.chatMessages.push(message)
+      if (room.chatMessages.length > MAX_CHAT_MESSAGES) {
+        room.chatMessages.splice(0, room.chatMessages.length - MAX_CHAT_MESSAGES)
+      }
+      room.updatedAt = Date.now()
+      broadcastChatMessage(room.id, message)
+      return
+    }
+  }
+}
+
+async function startServer(): Promise<void> {
+  seedDefaultRooms()
+
   const app = express()
-  app.use(express.json({ limit: '512kb' }))
+  app.disable('x-powered-by')
+  app.use(express.json({ limit: '160kb' }))
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, rooms: rooms.size })
   })
 
   app.get('/api/rooms', (_req, res) => {
-    res.json({ ok: true, rooms: getRoomList() })
-  })
-
-  app.post('/api/rooms', (req, res) => {
-    const body = (req.body ?? {}) as Record<string, unknown>
-    const id = makeRoomId()
-    const room = createRoomState({
-      id,
-      name: sanitizeText(body.name, MAX_ROOM_NAME_LENGTH) || `Rescue Room ${id}`,
-      mode: 'multiplayer',
-      mapId: sanitizeMapId(body.mapId),
-      ruleset: sanitizeRuleset(body.ruleset),
-      difficulty: sanitizeDifficulty(body.difficulty),
-      scenarios: sanitizeScenarios(body.scenarios),
-      players: [],
-      startImmediately: false,
-    })
-    rooms.set(id, room)
-    broadcastRoomList(wss)
-    res.json({ ok: true, roomId: id, room })
+    res.json({ rooms: getRoomSummaries() })
   })
 
   app.post('/api/rooms/:roomId/restore', (req, res) => {
-    const roomId = req.params.roomId
+    const { roomId } = req.params
     if (!isValidRoomId(roomId)) {
       res.status(400).json({ ok: false, error: 'Invalid room ID.' })
       return
     }
     const existing = rooms.get(roomId)
     if (existing) {
-      res.json({ ok: true, roomId, restored: false })
+      res.json({ ok: true, restored: false, alreadyExists: true, roomId })
       return
     }
-    const sanitized = sanitizeRestoredMultiplayerRoom(roomId, req.body?.room)
-    if (!sanitized) {
-      res.status(400).json({ ok: false, error: 'Saved room data was invalid.' })
+    if (rooms.size >= MAX_ROOMS) {
+      res.status(429).json({ ok: false, error: 'Server room limit reached. Try again later.' })
       return
     }
-    rooms.set(roomId, sanitized)
-    broadcastRoomList(wss)
-    res.json({ ok: true, roomId, restored: true })
+    const restored = sanitizeRestoredMultiplayerRoom(roomId, req.body?.room)
+    if (!restored) {
+      res.status(400).json({ ok: false, error: 'Invalid saved multiplayer room snapshot.' })
+      return
+    }
+    rooms.set(roomId, restored)
+    broadcastLobby()
+    res.json({ ok: true, restored: true, alreadyExists: false, roomId })
   })
 
-  const server = http.createServer(app)
-  const wss = new WebSocketServer({ server, path: '/ws' })
-
-  wss.on('connection', (ws) => {
-    ws.send(JSON.stringify({ type: 'ROOM_LIST', rooms: getRoomList() }))
-
-    ws.on('message', (rawData) => {
-      let msg: Record<string, unknown>
-      try {
-        msg = JSON.parse(String(rawData)) as Record<string, unknown>
-      } catch {
-        return
-      }
-
-      if (msg.type === 'LIST_ROOMS') {
-        ws.send(JSON.stringify({ type: 'ROOM_LIST', rooms: getRoomList() }))
-        return
-      }
-
-      if (msg.type === 'JOIN_ROOM') {
-        const roomId = typeof msg.roomId === 'string' ? msg.roomId : ''
-        if (!isValidRoomId(roomId)) {
-          ws.send(JSON.stringify({ type: 'ERROR', message: 'Invalid room ID.' }))
-          return
-        }
-        let room = rooms.get(roomId)
-        if (!room) {
-          room = createRoomState({
-            id: roomId,
-            name: `Rescue Room ${roomId}`,
-            mode: 'multiplayer',
-            ruleset: 'experienced',
-            difficulty: 'recruit',
-            players: [],
-          })
-          rooms.set(roomId, room)
-        }
-
-        const prev = socketRoom.get(ws)
-        if (prev && prev.roomId === roomId) {
-          ws.send(JSON.stringify({ type: 'ROOM_STATE', room, playerId: prev.playerId }))
-          return
-        }
-
-        const name = sanitizeText(msg.name, MAX_NAME_LENGTH) || 'Firefighter'
-        const avatar = sanitizeAvatar(msg.avatar)
-        const existingSeat = room.players.find((p) => !p.connected && p.name === name)
-        let playerId: string
-        if (existingSeat) {
-          existingSeat.connected = true
-          playerId = existingSeat.id
-        } else if (room.players.length < MAX_PLAYERS) {
-          playerId = `p-${Date.now().toString(36)}-${++playerSeq}`
-          const player: Player = initializePlayerForRuleset(
-            {
-              id: playerId,
-              name,
-              avatar,
-              role: getRoleFromAvatar(avatar),
-              location: -1,
-              ap: STARTING_AP,
-              bonusMoveAp: 0,
-              bonusExtinguishAp: 0,
-              bonusCommandAp: 0,
-              carriedVictimId: null,
-              carriedHazmat: false,
-              connected: true,
-            },
-            room.ruleset,
-          )
-          room.players.push(player)
-          room.revision += 1
-          room.updatedAt = Date.now()
-        } else {
-          ws.send(JSON.stringify({ type: 'ERROR', message: 'Room is full (max 6 firefighters).' }))
-          return
-        }
-
-        let clients = roomClients.get(roomId)
-        if (!clients) {
-          clients = new Map()
-          roomClients.set(roomId, clients)
-        }
-        clients.set(ws, playerId)
-        socketRoom.set(ws, { roomId, playerId })
-        broadcastRoomState(roomId)
-        broadcastRoomList(wss)
-        return
-      }
-
-      if (msg.type === 'LEAVE_ROOM') {
-        const entry = socketRoom.get(ws)
-        if (entry) {
-          const r = rooms.get(entry.roomId)
-          const p = r?.players.find((x) => x.id === entry.playerId)
-          if (p) p.connected = false
-          roomClients.get(entry.roomId)?.delete(ws)
-          socketRoom.delete(ws)
-          broadcastRoomState(entry.roomId)
-        }
-        return
-      }
-
-      if (msg.type === 'GAME_ACTION') {
-        const entry = socketRoom.get(ws)
-        if (!entry) return
-        const room = rooms.get(entry.roomId)
-        if (!room) return
-        const action = msg.action as GameAction
-        const result = applyGameAction(room, action, entry.playerId)
-        if (result.error) {
-          ws.send(JSON.stringify({ type: 'ERROR', message: result.error }))
-          return
-        }
-        rooms.set(entry.roomId, result.state)
-        broadcastRoomState(entry.roomId, result.soundCue)
-        broadcastRoomList(wss)
-        return
-      }
-
-      if (msg.type === 'CHAT_MESSAGE') {
-        const entry = socketRoom.get(ws)
-        if (!entry) return
-        const room = rooms.get(entry.roomId)
-        if (!room) return
-        const sender = room.players.find((p) => p.id === entry.playerId)
-        const text = sanitizeText(msg.text, MAX_CHAT_LENGTH)
-        if (!sender || !text) return
-        room.chatMessages.push({
-          id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          playerId: sender.id,
-          senderName: sender.name,
-          avatar: sender.avatar,
-          text,
-          timestamp: Date.now(),
-        })
-        if (room.chatMessages.length > 80) {
-          room.chatMessages.splice(0, room.chatMessages.length - 80)
-        }
-        room.updatedAt = Date.now()
-        broadcastRoomState(entry.roomId)
-      }
-    })
-
-    ws.on('close', () => {
-      const entry = socketRoom.get(ws)
-      if (!entry) return
-      const room = rooms.get(entry.roomId)
-      const p = room?.players.find((x) => x.id === entry.playerId)
-      if (p) p.connected = false
-      roomClients.get(entry.roomId)?.delete(ws)
-      socketRoom.delete(ws)
-      broadcastRoomState(entry.roomId)
-    })
-  })
-
-  if (IS_PROD) {
-    const distDir = path.resolve(__dirname, '../dist')
-    app.use(express.static(distDir))
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'))
-    })
-  } else {
+  const isProd = process.env.NODE_ENV === 'production'
+  if (!isProd) {
     const { createServer: createViteServer } = await import('vite')
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: { middlewareMode: true },
       appType: 'spa',
     })
     app.use(vite.middlewares)
+  } else {
+    const resolvedDist =
+      path.basename(__dirname) === 'dist-server'
+        ? path.resolve(__dirname, '..', 'dist')
+        : path.resolve(process.cwd(), 'dist')
+    app.use(express.static(resolvedDist))
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(resolvedDist, 'index.html'))
+    })
   }
 
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Flash Point server running at http://localhost:${PORT}`)
+  const httpServer = http.createServer(app)
+  const wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: 8192 })
+
+  wss.on('connection', (socket) => {
+    const session: ClientSession = {
+      socket,
+      playerId: null,
+      roomId: null,
+      lobbySubscribed: false,
+      rateWindowStart: Date.now(),
+      rateCount: 0,
+    }
+    sessions.add(session)
+
+    socket.on('message', (data) => {
+      const now = Date.now()
+      if (now - session.rateWindowStart > MESSAGE_WINDOW_MS) {
+        session.rateWindowStart = now
+        session.rateCount = 0
+      }
+      session.rateCount += 1
+      if (session.rateCount > MAX_MESSAGES_PER_WINDOW) {
+        sendJson(socket, { type: 'room:error', message: 'Sending actions too quickly. Please pause briefly.' })
+        return
+      }
+
+      const raw = typeof data === 'string' ? data : data.toString('utf8')
+      const parsed = parseClientMessage(raw)
+      if (!parsed) {
+        sendJson(socket, { type: 'room:error', message: 'Invalid request payload.' })
+        return
+      }
+      handleClientMessage(session, parsed)
+    })
+
+    socket.on('close', () => {
+      detachFromRoom(session)
+      sessions.delete(session)
+    })
+
+    socket.on('error', () => {
+      detachFromRoom(session)
+      sessions.delete(session)
+    })
+  })
+
+  const pruneTimer = setInterval(pruneIdleRooms, 1000 * 60 * 10)
+  pruneTimer.unref?.()
+
+  httpServer.listen(PORT, HOST, () => {
+    console.log(`Flash Point server listening on http://${HOST}:${PORT}`)
   })
 }
 

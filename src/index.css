@@ -1,171 +1,393 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Barlow Condensed", "Inter", system-ui, sans-serif;
-  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-display: "Barlow Condensed", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
 @layer base {
-  html,
-  body,
-  #root {
-    min-height: 100%;
-    background-color: #0e1116;
-    color: #f1f5f9;
+  html {
     font-family: var(--font-sans);
+    background-color: #0b1120;
+    color: #f8fafc;
   }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: #0b1120;
+    color: #f8fafc;
+  }
+
+  button,
+  a {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@keyframes flame-breathe {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: translate3d(0, -1px, 0) scale(1.04);
+    opacity: 1;
+  }
+}
+
+@keyframes smoke-billow {
+  0%, 100% {
+    transform: translate3d(-1.5px, 1px, 0) scale(0.97) rotate(-2deg);
+    opacity: 0.82;
+  }
+  50% {
+    transform: translate3d(1.5px, -3px, 0) scale(1.06) rotate(2.5deg);
+    opacity: 0.94;
+  }
+}
+
+@keyframes smoke-wisp {
+  0%, 100% {
+    transform: translate3d(2px, 2px, 0) scale(0.9) scaleX(-1) rotate(6deg);
+    opacity: 0.28;
+  }
+  50% {
+    transform: translate3d(-2.5px, -5px, 0) scale(1.12) scaleX(-1) rotate(-4deg);
+    opacity: 0.5;
+  }
+}
+
+@keyframes false-alarm-pop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  14% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  24% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  78% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.88) translateY(-4px);
+    opacity: 0;
+  }
+}
+
+@keyframes blast-ring {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+.animate-flame {
+  transform-origin: 50% 80%;
+  animation: flame-breathe 3.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-smoke {
+  animation: smoke-billow 3.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-smoke-wisp {
+  animation: smoke-wisp 4.1s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-false-alarm {
+  animation: false-alarm-pop 2.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-blast {
+  animation: blast-ring 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes board-shake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  15% {
+    transform: translate3d(-5px, 2px, 0);
+  }
+  30% {
+    transform: translate3d(5px, -2px, 0);
+  }
+  45% {
+    transform: translate3d(-4px, -1px, 0);
+  }
+  60% {
+    transform: translate3d(4px, 2px, 0);
+  }
+  75% {
+    transform: translate3d(-2px, 1px, 0);
+  }
+  90% {
+    transform: translate3d(2px, -1px, 0);
+  }
+}
+
+@keyframes step-cell-pulse {
+  0%, 100% {
+    opacity: 0.92;
+  }
+  50% {
+    opacity: 0.52;
+  }
+}
+
+.animate-board-shake {
+  animation: board-shake 0.38s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.animate-step-cell-pulse {
+  animation: step-cell-pulse 0.95s ease-in-out infinite;
+}
+
+@keyframes phase-banner-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-phase-banner {
+  animation: phase-banner-in 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes dice-card-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes dice-tumble-red {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  15% { transform: translate3d(-2px, -4px, 0) rotate(-14deg) scale(1.06); }
+  32% { transform: translate3d(3px, 2px, 0) rotate(12deg) scale(0.95); }
+  48% { transform: translate3d(-3px, -2px, 0) rotate(-18deg) scale(1.08); }
+  66% { transform: translate3d(2px, -5px, 0) rotate(15deg) scale(0.96); }
+  84% { transform: translate3d(-1px, 2px, 0) rotate(-8deg) scale(1.03); }
+  100% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+}
+
+@keyframes dice-tumble-black {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  18% { transform: translate3d(3px, -5px, 0) rotate(16deg) scale(1.07); }
+  36% { transform: translate3d(-2px, 2px, 0) rotate(-13deg) scale(0.94); }
+  54% { transform: translate3d(2px, -3px, 0) rotate(20deg) scale(1.09); }
+  72% { transform: translate3d(-3px, -4px, 0) rotate(-14deg) scale(0.97); }
+  88% { transform: translate3d(1px, 1px, 0) rotate(7deg) scale(1.02); }
+  100% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+}
+
+@keyframes dice-settle {
+  0% { transform: scale(1.16); }
+  55% { transform: scale(0.95); }
+  100% { transform: scale(1); }
+}
+
+@keyframes reticle-lock-in {
+  0% {
+    opacity: 0;
+    transform: scale(1.55);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes reticle-pulse {
+  0%, 100% {
+    opacity: 0.96;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.58;
+    transform: scale(1.09);
+  }
+}
+
+@keyframes blast-arrow-dash {
+  from { stroke-dashoffset: 6; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes dice-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+.animate-dice-card-in {
+  animation: dice-card-in 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-dice-tumble-red {
+  animation: dice-tumble-red 0.75s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+}
+
+.animate-dice-tumble-black {
+  animation: dice-tumble-black 0.72s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+}
+
+.animate-dice-settle {
+  animation: dice-settle 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-reticle-lock {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: reticle-lock-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-reticle-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: reticle-pulse 1.05s ease-in-out infinite;
+}
+
+.animate-blast-arrow-dash {
+  animation: blast-arrow-dash 0.55s linear infinite;
+}
+
+.animate-dice-countdown {
+  transform-origin: left center;
+  animation: dice-countdown 3s linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-flame,
+  .animate-smoke,
+  .animate-smoke-wisp,
+  .animate-blast,
+  .animate-board-shake,
+  .animate-step-cell-pulse,
+  .animate-phase-banner,
+  .animate-dice-card-in,
+  .animate-dice-tumble-red,
+  .animate-dice-tumble-black,
+  .animate-dice-settle,
+  .animate-reticle-lock,
+  .animate-reticle-pulse,
+  .animate-blast-arrow-dash,
+  .animate-dice-countdown {
+    animation: none;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactical Fire Command Center theme utilities */
+:root {
+  --cmd-obsidian: #0E1116;
+  --cmd-gunmetal: #161B22;
+  --cmd-inset: #0F1319;
+  --cmd-steel: #2A323D;
+  --cmd-amber: #F59E0B;
+  --cmd-red: #DC2626;
 }
 
 .cmd-hazard-stripe-h {
   background-image: repeating-linear-gradient(
     -45deg,
-    #f59e0b 0px,
-    #f59e0b 8px,
-    #0f1319 8px,
-    #0f1319 16px
+    rgba(245, 158, 11, 0.88) 0px,
+    rgba(245, 158, 11, 0.88) 6px,
+    rgba(14, 17, 22, 0.92) 6px,
+    rgba(14, 17, 22, 0.92) 12px
   );
 }
 
-.cmd-hazard-stripe-border {
+.cmd-hazard-stripe-frame {
   background-image: repeating-linear-gradient(
     -45deg,
-    rgba(245, 158, 11, 0.85) 0px,
-    rgba(245, 158, 11, 0.85) 6px,
-    rgba(15, 19, 25, 0.9) 6px,
-    rgba(15, 19, 25, 0.9) 12px
+    #F59E0B 0px,
+    #F59E0B 7px,
+    #14181F 7px,
+    #14181F 14px
   );
 }
 
-@keyframes dice-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+.cmd-hazard-stripe-muted {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(42, 50, 61, 0.95) 0px,
+    rgba(42, 50, 61, 0.95) 6px,
+    rgba(22, 27, 34, 0.95) 6px,
+    rgba(22, 27, 34, 0.95) 12px
+  );
 }
 
-@keyframes dice-tumble-red {
-  0% {
-    transform: rotate(-14deg) scale(0.94);
-  }
-  25% {
-    transform: rotate(12deg) scale(1.05);
-  }
-  50% {
-    transform: rotate(-10deg) scale(0.96);
-  }
-  75% {
-    transform: rotate(14deg) scale(1.04);
-  }
-  100% {
-    transform: rotate(-14deg) scale(0.94);
-  }
+.cmd-hazard-endturn {
+  background-image: linear-gradient(
+      90deg,
+      rgba(220, 38, 38, 0.96) 0%,
+      rgba(245, 158, 11, 0.96) 42%,
+      rgba(245, 158, 11, 0.98) 100%
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(0, 0, 0, 0.14) 0px,
+      rgba(0, 0, 0, 0.14) 6px,
+      transparent 6px,
+      transparent 12px
+    );
 }
 
-@keyframes dice-tumble-black {
-  0% {
-    transform: rotate(16deg) scale(0.95);
-  }
-  25% {
-    transform: rotate(-14deg) scale(1.05);
-  }
-  50% {
-    transform: rotate(12deg) scale(0.96);
-  }
-  75% {
-    transform: rotate(-16deg) scale(1.04);
-  }
-  100% {
-    transform: rotate(16deg) scale(0.95);
-  }
+.cmd-board-glow {
+  background:
+    radial-gradient(
+      ellipse 72% 62% at 50% 48%,
+      rgba(245, 124, 11, 0.18) 0%,
+      rgba(220, 38, 38, 0.08) 42%,
+      rgba(14, 17, 22, 0) 76%
+    ),
+    radial-gradient(
+      circle at 14% 88%,
+      rgba(245, 158, 11, 0.08) 0%,
+      transparent 38%
+    ),
+    radial-gradient(
+      circle at 86% 18%,
+      rgba(220, 38, 38, 0.07) 0%,
+      transparent 36%
+    ),
+    #0E1116;
 }
 
-@keyframes dice-settle {
-  0% {
-    transform: scale(1.18);
-  }
-  65% {
-    transform: scale(0.96);
-  }
-  100% {
-    transform: scale(1);
-  }
+.cmd-dotted-leader {
+  background-image: radial-gradient(circle, rgba(100, 116, 139, 0.55) 1px, transparent 1px);
+  background-position: bottom 3px left 0;
+  background-size: 6px 2px;
+  background-repeat: repeat-x;
 }
 
-@keyframes dice-countdown {
-  from {
-    transform: scaleX(1);
-    transform-origin: left center;
-  }
-  to {
-    transform: scaleX(0);
-    transform-origin: left center;
-  }
-}
-
-@keyframes phase-banner {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes reticle-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 0.92;
-  }
-  50% {
-    transform: scale(1.08);
-    opacity: 1;
-  }
-}
-
-.animate-dice-card-in {
-  animation: dice-card-in 180ms ease-out both;
-}
-
-.animate-dice-tumble-red {
-  animation: dice-tumble-red 320ms ease-in-out infinite;
-}
-
-.animate-dice-tumble-black {
-  animation: dice-tumble-black 340ms ease-in-out infinite;
-}
-
-.animate-dice-settle {
-  animation: dice-settle 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.animate-dice-countdown {
-  animation: dice-countdown 3000ms linear forwards;
-}
-
-.animate-phase-banner {
-  animation: phase-banner 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.animate-reticle-pulse {
-  animation: reticle-pulse 1.4s ease-in-out infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-dice-card-in,
-  .animate-dice-tumble-red,
-  .animate-dice-tumble-black,
-  .animate-dice-settle,
-  .animate-dice-countdown,
-  .animate-phase-banner,
-  .animate-reticle-pulse {
-    animation: none;
-  }
-}

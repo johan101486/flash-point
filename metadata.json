@@ -1,5 +1,5 @@
 {
   "name": "Flash Point: Fire Rescue",
-  "description": "Cooperative firefighting board game featuring solo and real-time multiplayer rescue missions across four building maps.",
+  "description": "A cooperative tactical fire-rescue board game with live WebSocket multiplayer and solo play.",
   "requestFramePermissions": []
 }

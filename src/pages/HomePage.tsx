@@ -1,157 +1,116 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ArrowRight, Flame, ShieldAlert, Users } from 'lucide-react'
-import MapPicker from '@/components/MapPicker'
-import RulesetPicker from '@/components/RulesetPicker'
-import ScenarioPicker from '@/components/ScenarioPicker'
+import { ArrowRight, Flame, ShieldCheck, Users } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
 import SessionsPanel from '@/components/SessionsPanel'
 import { useSessions } from '@/contexts/SessionsContext'
-import type { Difficulty, MapId, Ruleset, ScenarioId } from '@/shared/types'
+import { LOSE_DAMAGE, LOSE_LOST, WIN_RESCUED } from '@/shared/constants'
 import { useAppDispatch } from '@/store'
 import { createSoloGame } from '@/store/gameSlice'
 
 export default function HomePage() {
-  const navigate = useNavigate()
   const dispatch = useAppDispatch()
+  const navigate = useNavigate()
   const { clearActiveSoloSession } = useSessions()
 
-  const [mapId, setMapId] = useState<MapId>('classic')
-  const [ruleset, setRuleset] = useState<Ruleset>('experienced')
-  const [difficulty, setDifficulty] = useState<Difficulty>('recruit')
-  const [scenarios, setScenarios] = useState<ScenarioId[]>([])
-  const [squadSize, setSquadSize] = useState(2)
-
-  const handleLaunchSolo = () => {
+  const handleStartSolo = () => {
     clearActiveSoloSession()
-    dispatch(
-      createSoloGame({
-        mapId,
-        ruleset,
-        difficulty,
-        scenarios,
-        squadSize,
-        startImmediately: false,
-      }),
-    )
+    dispatch(createSoloGame({ squadSize: 2, startImmediately: false }))
     navigate('/solo')
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:py-12">
-      <div className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:items-start">
-        {/* Left: Command brief & CTA */}
-        <section className="flex flex-col gap-5">
-          <div className="inline-flex w-fit items-center gap-2 rounded-md border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-300">
-            <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-            Cooperative Tactical Board Game
-          </div>
-          <h1 className="font-display text-5xl font-bold uppercase leading-[0.94] tracking-tight text-slate-50 sm:text-6xl">
-            Flash Point:
-            <span className="block text-[#F59E0B]">Fire Rescue</span>
+    <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-4 py-8 sm:px-6 lg:py-12">
+      {/* Hero */}
+      <section className="relative overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
+        <img
+          src="/images/homepage_bg.jpg"
+          alt="Fire rescue team silhouetted against warm embers"
+          referrerPolicy="no-referrer"
+          className="h-[460px] w-full object-cover object-center opacity-55 sm:h-[520px]"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-r from-slate-950/95 via-slate-950/75 to-slate-950/35"
+        />
+
+        <div className="absolute inset-0 flex flex-col justify-center p-8 sm:p-12 lg:p-16">
+          <p className="text-sm font-medium text-amber-400">
+            Cooperative Fire-Rescue Board Game · 1–6 Players
+          </p>
+          <h1
+            className="mt-3 max-w-2xl font-display text-5xl font-bold leading-[1.02] tracking-tight text-slate-50 sm:text-6xl lg:text-7xl"
+            style={{ textWrap: 'balance' }}
+          >
+            Flash Point: Fire Rescue
           </h1>
-          <p className="max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">
-            Coordinate a squad of specialized firefighters against spreading smoke, flashovers,
-            explosions, and structural collapse. Rescue 7 victims before the building gives way.
+          <p className="mt-4 max-w-xl text-base leading-relaxed text-slate-300 sm:text-lg">
+            Coordinate your squad inside a burning house. Breach walls, contain flashovers, and
+            carry trapped residents outside before smoke ignites and the structure collapses.
           </p>
 
-          <div className="flex flex-wrap items-center gap-3 pt-1">
+          <div className="mt-8 flex flex-wrap items-center gap-4">
             <button
               type="button"
-              onClick={handleLaunchSolo}
-              className="inline-flex items-center gap-2 rounded-md bg-[#F59E0B] px-5 py-3 font-display text-base font-bold uppercase tracking-wider text-slate-950 shadow-[0_0_24px_rgba(245,158,11,0.3)] transition-colors hover:bg-amber-400"
+              onClick={handleStartSolo}
+              className="inline-flex items-center gap-2 rounded-md bg-amber-500 px-6 py-3 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap shrink-0"
             >
-              Launch Solo Mission
+              Start Solo Game
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('/lobby')}
-              className="inline-flex items-center gap-2 rounded-md border border-[#2A323D] bg-[#161B22] px-5 py-3 font-display text-base font-bold uppercase tracking-wider text-slate-100 transition-colors hover:border-slate-500 hover:bg-[#1E2530]"
+            <Link
+              to="/lobby"
+              className="inline-flex items-center gap-2 rounded-md border border-slate-600 bg-slate-900/70 px-6 py-3 text-sm font-semibold text-slate-100 transition-colors hover:border-slate-400 hover:bg-slate-800/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap shrink-0"
             >
-              <Users className="h-4 w-4 text-amber-400" aria-hidden="true" />
-              Multiplayer Lobby
-            </button>
+              Browse Lobbies
+            </Link>
           </div>
+        </div>
+      </section>
 
-          <div className="mt-2 grid grid-cols-3 gap-3 rounded-xl border border-[#2A323D] bg-[#161B22]/80 p-4 text-xs">
-            <div>
-              <div className="font-mono text-lg font-bold text-amber-300 tabular-nums">4 Maps</div>
-              <div className="mt-0.5 text-slate-400">Ranch, Beach, Brownstone, High Rise</div>
-            </div>
-            <div>
-              <div className="font-mono text-lg font-bold text-emerald-300 tabular-nums">9 Roles</div>
-              <div className="mt-0.5 text-slate-400">Crew Change at Fire Engine</div>
-            </div>
-            <div>
-              <div className="font-mono text-lg font-bold text-red-300 tabular-nums">24 Dmg</div>
-              <div className="mt-0.5 text-slate-400">Stop collapse & rescue 7</div>
-            </div>
-          </div>
-        </section>
-
-        {/* Right: Quick Solo Mission Configurator */}
-        <section className="overflow-hidden rounded-xl border border-[#2A323D] bg-[#161B22] shadow-xl">
-          <div className="cmd-hazard-stripe-h h-1.5 w-full" aria-hidden="true" />
-          <div className="flex flex-col gap-5 p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-xl font-bold uppercase tracking-wide text-slate-100">
-                Mission Briefing
-              </h2>
-              <ShieldAlert className="h-4 w-4 text-amber-400" aria-hidden="true" />
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <span className="text-xs font-medium text-slate-300">Building Layout</span>
-              <MapPicker value={mapId} onChange={setMapId} compact />
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <span className="text-xs font-medium text-slate-300">Ruleset & Difficulty</span>
-              <RulesetPicker
-                ruleset={ruleset}
-                difficulty={difficulty}
-                onChange={(r, d) => {
-                  setRuleset(r)
-                  setDifficulty(d)
-                }}
-                compact
-              />
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-300">Squad Size</span>
-                <span className="font-mono font-bold text-amber-300 tabular-nums">
-                  {squadSize} Firefighters
-                </span>
-              </div>
-              <div className="grid grid-cols-6 gap-1.5">
-                {[1, 2, 3, 4, 5, 6].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => setSquadSize(n)}
-                    className={`rounded-md border py-1.5 font-mono text-xs font-bold transition-colors ${
-                      squadSize === n
-                        ? 'border-amber-400 bg-amber-500 text-slate-950'
-                        : 'border-[#2A323D] bg-[#0F1319] text-slate-300 hover:border-slate-500'
-                    }`}
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {ruleset === 'experienced' && (
-              <ScenarioPicker value={scenarios} onChange={setScenarios} compact />
-            )}
-          </div>
-        </section>
-      </div>
-
-      {/* Cloud-synced saved sessions */}
+      {/* Saved Cloud Sessions */}
       <SessionsPanel variant="home" />
-    </div>
+
+      {/* Core objectives strip */}
+      <section className="mt-10 grid gap-8 border-t border-slate-800/90 pt-8 md:grid-cols-3">
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2 text-emerald-400">
+            <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+            <h2 className="font-display text-2xl font-bold text-slate-50">
+              Rescue {WIN_RESCUED} Victims
+            </h2>
+          </div>
+          <p className="text-sm leading-relaxed text-slate-400">
+            Move into unrevealed POI markers to discover residents and pets, then carry them past
+            the outer walls to safety.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2 text-orange-400">
+            <Flame className="h-5 w-5" aria-hidden="true" />
+            <h2 className="font-display text-2xl font-bold text-slate-50">
+              Prevent Collapse
+            </h2>
+          </div>
+          <p className="text-sm leading-relaxed text-slate-400">
+            Every turn spreads smoke, ignites adjacent hazards, and risks explosions. Keep wall
+            damage under <span className="font-mono text-slate-200 tabular-nums">{LOSE_DAMAGE}</span>{' '}
+            and losses under <span className="font-mono text-slate-200 tabular-nums">{LOSE_LOST}</span>.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2 text-amber-400">
+            <Users className="h-5 w-5" aria-hidden="true" />
+            <h2 className="font-display text-2xl font-bold text-slate-50">
+              Live Squad Play
+            </h2>
+          </div>
+          <p className="text-sm leading-relaxed text-slate-400">
+            Play immediately in local solo mode with 1 or 2 firefighters, or share a live room link
+            for WebSocket-synced multiplayer with room chat.
+          </p>
+        </div>
+      </section>
+    </main>
   )
 }

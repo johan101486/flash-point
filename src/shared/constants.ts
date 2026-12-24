@@ -4,6 +4,7 @@ import type {
   FireEngineSpotId,
   MapId,
   QuadrantId,
+  Ruleset,
   ScenarioId,
   SpecialistRoleId,
   VehicleState,
@@ -12,119 +13,65 @@ import type {
 
 export const BOARD_ROWS = 8
 export const BOARD_COLS = 10
-export const BOARD_SIZE = BOARD_ROWS * BOARD_COLS // 80
+export const BOARD_SIZE = BOARD_ROWS * BOARD_COLS
 
+export const MIN_MULTIPLAYER_PLAYERS = 2
 export const MAX_PLAYERS = 6
 export const STARTING_AP = 4
 export const MAX_SAVED_AP = 4
-export const MAX_WALL_DAMAGE = 24
+export const MAX_AP = 8
+export const MAX_CAFS_COMMAND_AP = 1
 export const WIN_RESCUED = 7
-export const LOSE_VICTIMS_LOST = 4
-export const TOTAL_THREAT_TOKENS = 33
-export const MAX_CAFS_COMMAND_AP = 3
-export const MAX_EVENT_LOG = 160
+export const LOSE_LOST = 4
+export const LOSE_DAMAGE = 24
+export const TOTAL_THREAT_MARKERS = 33
+export const TARGET_ACTIVE_POIS = 3
+export const MAX_EVENT_LOG = 250
+export const MAX_CHAT_MESSAGES = 80
 
 export const AP_COSTS = {
-  move: 1,
-  moveIntoFire: 2,
-  moveCarryVictim: 2,
-  moveCarryHazmat: 2,
-  extinguishSmoke: 1,
-  extinguishFireToSmoke: 1,
-  extinguishFireRemove: 2,
-  door: 1,
-  chopWall: 2,
-  chopWallRescue: 1,
-  repairWall: 2,
-  clearHotSpot: 1,
-  scanPoi: 1,
+  moveToEmptyCell: 1,
+  moveToFireCell: 2,
+  moveWithVictim: 2,
+  moveWithTreatedVictim: 1,
+  moveWithHazmat: 2,
+  toggleDoor: 1,
+  damageWall: 2,
+  removeSmoke: 1,
+  fireToSmoke: 1,
+  removeFire: 2,
   treatVictim: 1,
-  disposeHazmat: 2,
+  thermalScan: 1,
+  defuseHazmat: 2,
   swapRole: 2,
   driveVehicle: 2,
   driveVehicleOpposite: 4,
   fireDeckGun: 4,
   fireDeckGunDriver: 2,
+  clearHotSpot: 1,
+  repairWall: 2,
+  elevatorDoor: 2,
+  lobbyTransit: 2,
+  ladderMove: 2,
+  ladderMoveCarrying: 4,
+  treatPlayer: 1,
 } as const
 
-export interface MapOption {
-  id: MapId
-  label: string
-  description: string
-  thumbnail: string
-}
-
-export const MAP_OPTIONS: readonly MapOption[] = [
-  {
-    id: 'classic',
-    label: 'Ranch House',
-    description: 'Classic single-story home with central hallway and two exterior exits.',
-    thumbnail: '/images/rooms/living.jpg',
-  },
-  {
-    id: 'beach',
-    label: 'Beach House',
-    description: 'Open coastal layout with boardwalk perimeter and four exterior entries.',
-    thumbnail: '/images/beach/living.jpg',
-  },
-  {
-    id: 'brownstone',
-    label: 'Brownstone',
-    description: 'Urban duplex split by a reinforced shared firewall between two units.',
-    thumbnail: '/images/ranch/kitchen.jpg',
-  },
-  {
-    id: 'highrise',
-    label: 'High Rise',
-    description: 'Office floor with an elevator shaft and aerial ladder access points.',
-    thumbnail: '/images/rooms/office.jpg',
-  },
+export const HIGHRISE_ELEVATOR_CELLS = [25, 35] as const
+export const BROWNSTONE_RESTRICTED_CELLS = [
+  1, 2, 3, 4, 5, 6, 7, 8,
+  71, 72, 73, 74, 75, 76, 77, 78,
 ] as const
+export const WIN_HAZMATS_ARSONIST = 3
 
-export function getMapLabel(mapId: MapId = 'classic'): string {
-  return MAP_OPTIONS.find((m) => m.id === mapId)?.label ?? 'Ranch House'
-}
-
-export interface ScenarioOption {
-  id: ScenarioId
-  label: string
-  summary: string
-}
-
-export const SCENARIO_OPTIONS: readonly ScenarioOption[] = [
-  {
-    id: 'lone_engine',
-    label: 'A Lone Engine Company',
-    summary: 'Crew Change role swapping is disabled for this mission.',
-  },
-  {
-    id: 'murphy_strikes',
-    label: 'Murphy Strikes',
-    summary: 'The Fire Engine Deck Gun is offline.',
-  },
-  {
-    id: 'save_structure',
-    label: 'Save the Structure',
-    summary: 'No POIs spawn; protect the building from collapse.',
-  },
-  {
-    id: 'extra_hot_spots',
-    label: 'Extra Hot Spots',
-    summary: 'Starts with 2 additional Hot Spots on the board.',
-  },
-  {
-    id: 'hazmat_emergency',
-    label: 'Hazmat Emergency',
-    summary: 'Starts with 2 extra Hazmat barrels inside the structure.',
-  },
-] as const
+export const AMBULANCE_CELLS = [6, 30, 49, 73] as const
 
 export interface AmbulanceSpotConfig {
   id: AmbulanceSpotId
   edge: 'TOP' | 'RIGHT' | 'BOTTOM' | 'LEFT'
   label: string
   shortLabel: string
-  cells: [number, number]
+  cells: readonly [number, number]
   orientation: 'horizontal' | 'vertical'
   rotationDeg: number
 }
@@ -136,11 +83,12 @@ export interface FireEngineSpotConfig {
   label: string
   shortLabel: string
   quadrantLabel: string
-  cells: [number, number]
+  cells: readonly [number, number]
   orientation: 'horizontal' | 'vertical'
   rotationDeg: number
 }
 
+/** Exact 4-stop circular track matching Flash Point: Fire Rescue spec (0 <-> 1 <-> 2 <-> 3 <-> 0). */
 export const AMBULANCE_SPOTS: readonly AmbulanceSpotConfig[] = [
   { id: 'amb_top', edge: 'TOP', label: 'Top Center', shortLabel: 'Top', cells: [4, 5], orientation: 'horizontal', rotationDeg: 0 },
   { id: 'amb_right', edge: 'RIGHT', label: 'Right Center', shortLabel: 'Right', cells: [39, 49], orientation: 'vertical', rotationDeg: 90 },
@@ -153,27 +101,6 @@ export const FIRE_ENGINE_SPOTS: readonly FireEngineSpotConfig[] = [
   { id: 'eng_tr', edge: 'RIGHT', quadrant: 1, label: 'Top-Right', shortLabel: 'Top-Right', quadrantLabel: 'Q1 · Top-Right', cells: [19, 29], orientation: 'vertical', rotationDeg: 90 },
   { id: 'eng_br', edge: 'BOTTOM', quadrant: 2, label: 'Bottom-Right', shortLabel: 'Bottom-Right', quadrantLabel: 'Q2 · Bottom-Right', cells: [76, 77], orientation: 'horizontal', rotationDeg: 180 },
   { id: 'eng_bl', edge: 'LEFT', quadrant: 3, label: 'Bottom-Left', shortLabel: 'Bottom-Left', quadrantLabel: 'Q3 · Bottom-Left', cells: [50, 60], orientation: 'vertical', rotationDeg: 270 },
-] as const
-
-export const BROWNSTONE_AMBULANCE_SPOTS: readonly AmbulanceSpotConfig[] = [
-  { id: 'amb_top', edge: 'LEFT', label: 'West Upper', shortLabel: 'West N', cells: [20, 30], orientation: 'vertical', rotationDeg: 270 },
-  { id: 'amb_right', edge: 'RIGHT', label: 'East Upper', shortLabel: 'East N', cells: [29, 39], orientation: 'vertical', rotationDeg: 90 },
-  { id: 'amb_bottom', edge: 'RIGHT', label: 'East Lower', shortLabel: 'East S', cells: [49, 59], orientation: 'vertical', rotationDeg: 90 },
-  { id: 'amb_left', edge: 'LEFT', label: 'West Lower', shortLabel: 'West S', cells: [40, 50], orientation: 'vertical', rotationDeg: 270 },
-] as const
-
-export const BROWNSTONE_ENGINE_SPOTS: readonly FireEngineSpotConfig[] = [
-  { id: 'eng_tl', edge: 'LEFT', quadrant: 0, label: 'West North', shortLabel: 'West N', quadrantLabel: 'Q0 · Top-Left', cells: [0, 10], orientation: 'vertical', rotationDeg: 270 },
-  { id: 'eng_tr', edge: 'RIGHT', quadrant: 1, label: 'East North', shortLabel: 'East N', quadrantLabel: 'Q1 · Top-Right', cells: [9, 19], orientation: 'vertical', rotationDeg: 90 },
-  { id: 'eng_br', edge: 'RIGHT', quadrant: 2, label: 'East South', shortLabel: 'East S', quadrantLabel: 'Q2 · Bottom-Right', cells: [69, 79], orientation: 'vertical', rotationDeg: 90 },
-  { id: 'eng_bl', edge: 'LEFT', quadrant: 3, label: 'West South', shortLabel: 'West S', quadrantLabel: 'Q3 · Bottom-Left', cells: [60, 70], orientation: 'vertical', rotationDeg: 270 },
-] as const
-
-export const HIGHRISE_ENGINE_SPOTS: readonly FireEngineSpotConfig[] = [
-  { id: 'eng_tl', edge: 'TOP', quadrant: 0, label: 'North Side', shortLabel: 'North', quadrantLabel: 'Q0 · Top-Left', cells: [3, 4], orientation: 'horizontal', rotationDeg: 0 },
-  { id: 'eng_tr', edge: 'RIGHT', quadrant: 1, label: 'East Side', shortLabel: 'East', quadrantLabel: 'Q1 · Top-Right', cells: [29, 39], orientation: 'vertical', rotationDeg: 90 },
-  { id: 'eng_br', edge: 'BOTTOM', quadrant: 2, label: 'South Side', shortLabel: 'South', quadrantLabel: 'Q2 · Bottom-Right', cells: [75, 76], orientation: 'horizontal', rotationDeg: 180 },
-  { id: 'eng_bl', edge: 'LEFT', quadrant: 3, label: 'West Side', shortLabel: 'West', quadrantLabel: 'Q3 · Bottom-Left', cells: [40, 50], orientation: 'vertical', rotationDeg: 270 },
 ] as const
 
 export const ALLOWED_ENGINE_SPOTS = new Set<string>(FIRE_ENGINE_SPOTS.map((s) => s.id))
@@ -199,11 +126,32 @@ export interface QuadrantBounds {
 }
 
 export const QUADRANT_BOUNDS: Record<QuadrantId, QuadrantBounds> = {
-  0: { id: 0, label: 'Q0 · Top-Left (Rows 1–3, Cols 1–4)', minRow: 1, maxRow: 3, minCol: 1, maxCol: 4 },
-  1: { id: 1, label: 'Q1 · Top-Right (Rows 1–3, Cols 5–8)', minRow: 1, maxRow: 3, minCol: 5, maxCol: 8 },
-  2: { id: 2, label: 'Q2 · Bottom-Right (Rows 4–6, Cols 5–8)', minRow: 4, maxRow: 6, minCol: 5, maxCol: 8 },
-  3: { id: 3, label: 'Q3 · Bottom-Left (Rows 4–6, Cols 1–4)', minRow: 4, maxRow: 6, minCol: 1, maxCol: 4 },
+  0: { id: 0, label: 'Top-Left (Rows 1–3, Cols 1–4)', minRow: 1, maxRow: 3, minCol: 1, maxCol: 4 },
+  1: { id: 1, label: 'Top-Right (Rows 1–3, Cols 5–8)', minRow: 1, maxRow: 3, minCol: 5, maxCol: 8 },
+  2: { id: 2, label: 'Bottom-Right (Rows 4–6, Cols 5–8)', minRow: 4, maxRow: 6, minCol: 5, maxCol: 8 },
+  3: { id: 3, label: 'Bottom-Left (Rows 4–6, Cols 1–4)', minRow: 4, maxRow: 6, minCol: 1, maxCol: 4 },
 }
+
+export const BROWNSTONE_AMBULANCE_SPOTS: readonly AmbulanceSpotConfig[] = [
+  { id: 'amb_top', edge: 'LEFT', label: 'West Upper', shortLabel: 'West N', cells: [20, 30], orientation: 'vertical', rotationDeg: 270 },
+  { id: 'amb_right', edge: 'RIGHT', label: 'East Upper', shortLabel: 'East N', cells: [29, 39], orientation: 'vertical', rotationDeg: 90 },
+  { id: 'amb_bottom', edge: 'RIGHT', label: 'East Lower', shortLabel: 'East S', cells: [49, 59], orientation: 'vertical', rotationDeg: 90 },
+  { id: 'amb_left', edge: 'LEFT', label: 'West Lower', shortLabel: 'West S', cells: [40, 50], orientation: 'vertical', rotationDeg: 270 },
+] as const
+
+export const BROWNSTONE_ENGINE_SPOTS: readonly FireEngineSpotConfig[] = [
+  { id: 'eng_tl', edge: 'LEFT', quadrant: 0, label: 'West North', shortLabel: 'West N', quadrantLabel: 'Q0 · Top-Left', cells: [0, 10], orientation: 'vertical', rotationDeg: 270 },
+  { id: 'eng_tr', edge: 'RIGHT', quadrant: 1, label: 'East North', shortLabel: 'East N', quadrantLabel: 'Q1 · Top-Right', cells: [9, 19], orientation: 'vertical', rotationDeg: 90 },
+  { id: 'eng_br', edge: 'RIGHT', quadrant: 2, label: 'East South', shortLabel: 'East S', quadrantLabel: 'Q2 · Bottom-Right', cells: [69, 79], orientation: 'vertical', rotationDeg: 90 },
+  { id: 'eng_bl', edge: 'LEFT', quadrant: 3, label: 'West South', shortLabel: 'West S', quadrantLabel: 'Q3 · Bottom-Left', cells: [60, 70], orientation: 'vertical', rotationDeg: 270 },
+] as const
+
+export const HIGHRISE_ENGINE_SPOTS: readonly FireEngineSpotConfig[] = [
+  { id: 'eng_tl', edge: 'TOP', quadrant: 0, label: 'North Side', shortLabel: 'North', quadrantLabel: 'Q0 · Top-Left', cells: [3, 4], orientation: 'horizontal', rotationDeg: 0 },
+  { id: 'eng_tr', edge: 'RIGHT', quadrant: 1, label: 'East Side', shortLabel: 'East', quadrantLabel: 'Q1 · Top-Right', cells: [29, 39], orientation: 'vertical', rotationDeg: 90 },
+  { id: 'eng_br', edge: 'BOTTOM', quadrant: 2, label: 'South Side', shortLabel: 'South', quadrantLabel: 'Q2 · Bottom-Right', cells: [75, 76], orientation: 'horizontal', rotationDeg: 180 },
+  { id: 'eng_bl', edge: 'LEFT', quadrant: 3, label: 'West Side', shortLabel: 'West', quadrantLabel: 'Q3 · Bottom-Left', cells: [40, 50], orientation: 'vertical', rotationDeg: 270 },
+] as const
 
 export function getEngineSpotsForMap(mapId: MapId = 'classic'): readonly FireEngineSpotConfig[] {
   if (mapId === 'brownstone') return BROWNSTONE_ENGINE_SPOTS
@@ -292,6 +240,11 @@ export function mapDiceToQuadrantTarget(
   }
 }
 
+export const DEFAULT_RULESET: Ruleset = 'family'
+export const DEFAULT_DIFFICULTY: Difficulty = 'veteran'
+export const ALLOWED_RULESETS = new Set<string>(['family', 'experienced'])
+export const ALLOWED_DIFFICULTIES = new Set<string>(['recruit', 'veteran', 'heroic'])
+
 export interface DifficultyConfig {
   id: Difficulty
   label: string
@@ -365,7 +318,7 @@ export const SPECIALIST_ROLES: Record<SpecialistRoleId, SpecialistConfig> = {
     label: 'Generalist',
     shortLabel: 'Generalist',
     cardImage: '/images/roles/generalist.jpg',
-    tokenImage: '/images/roles/generalist.jpg',
+    tokenImage: '/images/tokens/generalist.jpg',
     baseAp: 5,
     bonusMoveAp: 0,
     bonusExtinguishAp: 0,
@@ -379,7 +332,7 @@ export const SPECIALIST_ROLES: Record<SpecialistRoleId, SpecialistConfig> = {
     label: 'CAFS Firefighter',
     shortLabel: 'CAFS',
     cardImage: '/images/roles/cafs.jpg',
-    tokenImage: '/images/roles/cafs.jpg',
+    tokenImage: '/images/tokens/cafs.jpg',
     baseAp: 3,
     bonusMoveAp: 0,
     bonusExtinguishAp: 3,
@@ -393,7 +346,7 @@ export const SPECIALIST_ROLES: Record<SpecialistRoleId, SpecialistConfig> = {
     label: 'Rescue Specialist',
     shortLabel: 'Rescue',
     cardImage: '/images/roles/rescue.jpg',
-    tokenImage: '/images/roles/rescue.jpg',
+    tokenImage: '/images/tokens/rescue.jpg',
     baseAp: 4,
     bonusMoveAp: 3,
     bonusExtinguishAp: 0,
@@ -407,7 +360,7 @@ export const SPECIALIST_ROLES: Record<SpecialistRoleId, SpecialistConfig> = {
     label: 'Imaging Technician',
     shortLabel: 'Imaging',
     cardImage: '/images/roles/imaging.jpg',
-    tokenImage: '/images/roles/imaging.jpg',
+    tokenImage: '/images/tokens/imaging.jpg',
     baseAp: 4,
     bonusMoveAp: 0,
     bonusExtinguishAp: 0,
@@ -421,7 +374,7 @@ export const SPECIALIST_ROLES: Record<SpecialistRoleId, SpecialistConfig> = {
     label: 'Hazmat Technician',
     shortLabel: 'Hazmat',
     cardImage: '/images/roles/hazmat.jpg',
-    tokenImage: '/images/roles/hazmat.jpg',
+    tokenImage: '/images/tokens/hazmat.jpg',
     baseAp: 4,
     bonusMoveAp: 0,
     bonusExtinguishAp: 0,
@@ -435,7 +388,7 @@ export const SPECIALIST_ROLES: Record<SpecialistRoleId, SpecialistConfig> = {
     label: 'Paramedic',
     shortLabel: 'Paramedic',
     cardImage: '/images/roles/paramedic.jpg',
-    tokenImage: '/images/roles/paramedic.jpg',
+    tokenImage: '/images/tokens/paramedic.jpg',
     baseAp: 4,
     bonusMoveAp: 0,
     bonusExtinguishAp: 0,
@@ -490,51 +443,47 @@ export const SPECIALIST_ROLES: Record<SpecialistRoleId, SpecialistConfig> = {
 
 export const ALLOWED_ROLES = new Set<string>(Object.keys(SPECIALIST_ROLES))
 
-export interface AvatarOption {
-  id: SpecialistRoleId
-  label: string
-  src: string
-}
-
-export const AVATAR_OPTIONS: readonly AvatarOption[] = (
-  Object.values(SPECIALIST_ROLES) as SpecialistConfig[]
-).map((r) => ({
-  id: r.id,
-  label: r.label,
-  src: r.cardImage,
-}))
-
 export function getRoleConfig(role: SpecialistRoleId | undefined): SpecialistConfig {
   if (role && role in SPECIALIST_ROLES) return SPECIALIST_ROLES[role]
   return SPECIALIST_ROLES.generalist
 }
 
-export function getRoleFromAvatar(avatar: string | undefined): SpecialistRoleId {
-  if (!avatar) return 'generalist'
-  const match = Object.values(SPECIALIST_ROLES).find(
-    (r) => r.cardImage === avatar || r.tokenImage === avatar || avatar.includes(r.id),
-  )
-  return match?.id ?? 'generalist'
-}
-
-export function getAvatarFromRole(role: SpecialistRoleId): string {
-  return getRoleConfig(role).cardImage
-}
-
+/** Official Family Game starting fire coordinates (PDF p.2 Step 3: 10 Fire markers). */
 export const INITIAL_FIRE_CELLS = [22, 23, 32, 33, 34, 35, 44, 56, 57, 66] as const
+
+/** Official Family Game starting POI coordinates (PDF p.2 Step 4: (2,4), (5,1), (5,8)). */
 export const INITIAL_POI_CELLS = [24, 51, 58] as const
 
-export const VICTIM_DECK_KINDS: readonly VictimKind[] = [
+/** Official Experienced Game Step 4 first explosion mapping for black d8 rolls 1–8. */
+export const FIRST_EXPLOSION_CELLS = [33, 34, 35, 36, 46, 45, 44, 43] as const
+
+/** Official Experienced Game 48-cell POI Replenishment arrow redirect map (PDF p.10). */
+export const POI_REDIRECT_MAP: Readonly<Record<number, number>> = {
+  // Row 1 (outer red ring)
+  11: 22, 12: 22, 13: 23, 14: 24, 15: 25, 16: 26, 17: 27, 18: 27,
+  // Row 2
+  21: 22, 22: 33, 23: 22, 24: 34, 25: 35, 26: 27, 27: 36, 28: 27,
+  // Row 3
+  31: 32, 32: 22, 33: 43, 34: 33, 35: 34, 36: 35, 37: 27, 38: 37,
+  // Row 4
+  41: 42, 42: 52, 43: 44, 44: 45, 45: 46, 46: 36, 47: 57, 48: 47,
+  // Row 5
+  51: 52, 52: 43, 53: 52, 54: 44, 55: 45, 56: 57, 57: 46, 58: 57,
+  // Row 6 (outer red ring)
+  61: 52, 62: 52, 63: 53, 64: 54, 65: 55, 66: 56, 67: 57, 68: 57,
+}
+
+export const VICTIM_DECK: readonly VictimKind[] = [
   'man1',
   'man2',
+  'man3',
   'woman1',
   'woman2',
+  'woman3',
   'child1',
   'child2',
   'dog',
   'cat',
-  'elder',
-  'man1',
   'falseAlarm',
   'falseAlarm',
   'falseAlarm',
@@ -542,8 +491,266 @@ export const VICTIM_DECK_KINDS: readonly VictimKind[] = [
   'falseAlarm',
 ] as const
 
-export const HIGHRISE_ELEVATOR_CELLS = [25, 35] as const
+export interface AvatarOption {
+  id: SpecialistRoleId
+  label: string
+  src: string
+  rimColor: string
+}
 
-export function isElevatorCell(mapId: MapId | undefined, cell: number): boolean {
-  return mapId === 'highrise' && (cell === 25 || cell === 35)
+export const AVATAR_OPTIONS: readonly AvatarOption[] = [
+  { id: 'generalist', label: 'Generalist', src: '/images/tokens/generalist.jpg', rimColor: 'border-amber-500/80' },
+  { id: 'cafs', label: 'CAFS Firefighter', src: '/images/tokens/cafs.jpg', rimColor: 'border-red-500/80' },
+  { id: 'rescue', label: 'Rescue Specialist', src: '/images/tokens/rescue.jpg', rimColor: 'border-orange-500/80' },
+  { id: 'imaging', label: 'Imaging Technician', src: '/images/tokens/imaging.jpg', rimColor: 'border-cyan-400/80' },
+  { id: 'hazmat', label: 'Hazmat Technician', src: '/images/tokens/hazmat.jpg', rimColor: 'border-blue-500/85' },
+  { id: 'paramedic', label: 'Paramedic', src: '/images/tokens/paramedic.jpg', rimColor: 'border-sky-300/85' },
+  { id: 'driver', label: 'Driver / Operator', src: '/images/tokens/driver.jpg', rimColor: 'border-amber-400/80' },
+  { id: 'captain', label: 'Fire Captain', src: '/images/tokens/captain.jpg', rimColor: 'border-yellow-400/80' },
+  { id: 'engineer', label: 'Structural Engineer', src: '/assets/aistudio/image_1c1c3caa.png', rimColor: 'border-orange-400/90' },
+] as const
+
+export const DEFAULT_AVATAR = AVATAR_OPTIONS[0].src
+export const ALLOWED_AVATAR_SRCS = new Set<string>(AVATAR_OPTIONS.map((a) => a.src))
+
+export function getRoleFromAvatar(src: string): SpecialistRoleId {
+  return AVATAR_OPTIONS.find((a) => a.src === src)?.id ?? 'generalist'
+}
+
+export function getAvatarFromRole(role: SpecialistRoleId): string {
+  return AVATAR_OPTIONS.find((a) => a.id === role)?.src ?? DEFAULT_AVATAR
+}
+
+export function getAvatarRimColor(src: string): string {
+  return AVATAR_OPTIONS.find((a) => a.src === src)?.rimColor ?? 'border-amber-500/75'
+}
+
+export interface MapOption {
+  id: MapId
+  label: string
+  description: string
+  thumbnail: string
+}
+
+export const MAP_OPTIONS: readonly MapOption[] = [
+  {
+    id: 'classic',
+    label: 'Ranch House',
+    description: 'Two-door garden yard, exact ranch floor plan',
+    thumbnail: '/images/rooms/living.jpg',
+  },
+  {
+    id: 'beach',
+    label: 'Beach House',
+    description: 'Sandy dunes, boardwalk decking, coastal interiors',
+    thumbnail: '/images/beach/living.jpg',
+  },
+  {
+    id: 'brownstone',
+    label: 'Brownstone',
+    description: 'Urban duplex with shared party walls & side bays',
+    thumbnail: '/assets/aistudio/image_4acfdaa7.png',
+  },
+  {
+    id: 'highrise',
+    label: 'High Rise',
+    description: 'Office tower with elevators, ladders & light walls',
+    thumbnail: '/assets/aistudio/image_d8076fa8.png',
+  },
+] as const
+
+export interface ScenarioOption {
+  id: ScenarioId
+  label: string
+  summary: string
+}
+
+export const SCENARIO_OPTIONS: readonly ScenarioOption[] = [
+  {
+    id: 'lone_engine',
+    label: 'A Lone Engine Company',
+    summary: 'Random specialist roles at start; Crew Change disabled.',
+  },
+  {
+    id: 'unmarked_hazards',
+    label: 'Unmarked Hazards',
+    summary: 'Start with 0 hazmats; False Alarms spawn a hazmat (or blast during Advance Fire).',
+  },
+  {
+    id: 'overtaking_arsonist',
+    label: 'Overtaking an Arsonist',
+    summary: 'Start with 6 hazmats; win requires 7 victims AND 3 hazmats brought outside.',
+  },
+  {
+    id: 'murphy_strikes',
+    label: 'Murphy Strikes',
+    summary: 'Broken water main — Deck Gun is disabled for the entire game.',
+  },
+  {
+    id: 'original_hero',
+    label: 'The Original Hero',
+    summary: 'Heroic setup with 3 extra initial Hot Spots placed immediately.',
+  },
+  {
+    id: 'friend_in_need',
+    label: 'A Friend in Need',
+    summary: 'Knocked-down firefighters stay on board as victims until treated or rescued.',
+  },
+  {
+    id: 'hotter_spot',
+    label: 'A Hotter Spot',
+    summary: 'Advance Fire landing on a Hot Spot places Fire directly instead of Smoke.',
+  },
+  {
+    id: 'save_structure',
+    label: 'Save the Structure',
+    summary: 'No POIs or hazmats; clear 18 (24 Heroic) Hot Spots. Any knock down loses.',
+  },
+] as const
+
+export const ALLOWED_SCENARIO_IDS = new Set<string>(SCENARIO_OPTIONS.map((s) => s.id))
+
+export function getScenarioLabel(id: ScenarioId): string {
+  return SCENARIO_OPTIONS.find((s) => s.id === id)?.label ?? id
+}
+
+export const DEFAULT_MAP_ID: MapId = 'classic'
+export const ALLOWED_MAP_IDS = new Set<string>(MAP_OPTIONS.map((m) => m.id))
+
+export function getMapLabel(mapId: MapId): string {
+  return MAP_OPTIONS.find((m) => m.id === mapId)?.label ?? 'Ranch House'
+}
+
+export const VICTIM_LABELS: Record<VictimKind, string> = {
+  man1: 'Resident',
+  man2: 'Resident',
+  man3: 'Resident',
+  woman1: 'Resident',
+  woman2: 'Resident',
+  woman3: 'Resident',
+  child1: 'Child',
+  child2: 'Child',
+  dog: 'Dog',
+  cat: 'Cat',
+  falseAlarm: 'False Alarm',
+}
+
+export interface MapLayoutConfig {
+  southWalls: readonly number[]
+  eastWalls: readonly number[]
+  southClosedDoors: readonly number[]
+  eastClosedDoors: readonly number[]
+  southOpenDoors: readonly number[]
+  eastOpenDoors: readonly number[]
+  southSharedWalls?: readonly number[]
+  southLightWalls?: readonly number[]
+  eastLightWalls?: readonly number[]
+  southReinforcedWalls?: readonly number[]
+  eastReinforcedWalls?: readonly number[]
+  eastElevatorDoors?: readonly number[]
+}
+
+/** Exact floor plan matching the Ranch House tabletop board photo (45 walls, 7 closed doors, 2 open doors). */
+export const RANCH_LAYOUT: MapLayoutConfig = {
+  southWalls: [
+    1, 2, 3, 4, 5, 6, 7, 8,
+    14, 15,
+    21, 22,
+    34, 37, 38,
+    41, 42, 44, 45,
+    61, 62, 64, 65, 66, 67, 68,
+  ],
+  eastWalls: [
+    10, 20, 40, 50, 60,
+    13, 23, 33, 53, 63,
+    25,
+    56, 66,
+    18, 28, 38, 48, 58, 68,
+  ],
+  southClosedDoors: [35, 36, 43, 46],
+  eastClosedDoors: [15, 35, 46],
+  southOpenDoors: [63],
+  eastOpenDoors: [30],
+}
+
+/** Original layout preserved exclusively for Beach House (43 walls, 8 closed doors, 4 open doors). */
+export const SOUTH_WALLS = [
+  1, 2, 3, 4, 5, 7, 8,
+  23, 24, 25, 26, 27,
+  41, 42, 43, 45, 46, 47, 48,
+  61, 62, 64, 65, 66, 67, 68,
+] as const
+
+export const EAST_WALLS = [
+  10, 15, 18, 20, 23, 28,
+  36, 38, 40, 42, 50, 55,
+  57, 58, 60, 68,
+] as const
+
+export const SOUTH_CLOSED_DOORS = [28, 44] as const
+export const EAST_CLOSED_DOORS = [13, 25, 32, 46, 65, 67] as const
+export const SOUTH_OPEN_DOORS = [6, 63] as const
+export const EAST_OPEN_DOORS = [30, 48] as const
+
+export const BEACH_LAYOUT: MapLayoutConfig = {
+  southWalls: SOUTH_WALLS,
+  eastWalls: EAST_WALLS,
+  southClosedDoors: SOUTH_CLOSED_DOORS,
+  eastClosedDoors: EAST_CLOSED_DOORS,
+  southOpenDoors: SOUTH_OPEN_DOORS,
+  eastOpenDoors: EAST_OPEN_DOORS,
+}
+
+/** Urban Structures: Brownstone duplex (side-only bays, shared party walls, no interior door between units). */
+export const BROWNSTONE_LAYOUT: MapLayoutConfig = {
+  southWalls: [
+    31, 32, 33, 34, 35, 36, 37, 38,
+    24, 44,
+  ],
+  southSharedWalls: [
+    1, 2, 3, 4, 5, 6, 7, 8,
+    61, 62, 63, 64, 65, 66, 67, 68,
+  ],
+  eastWalls: [
+    10, 20, 50, 60,
+    18, 38, 48, 68,
+    13, 23, 53, 63,
+    15, 25, 55, 65,
+  ],
+  southClosedDoors: [25, 45],
+  eastClosedDoors: [33, 35, 43, 45],
+  southOpenDoors: [],
+  eastOpenDoors: [30, 40, 28, 58],
+}
+
+/** Urban Structures: High Rise office floor (elevators 25/35, reinforced shaft, cyan light walls, no exterior doors). */
+export const HIGHRISE_LAYOUT: MapLayoutConfig = {
+  southWalls: [
+    1, 2, 3, 4, 5, 6, 7, 8,
+    61, 62, 63, 64, 65, 66, 67, 68,
+    31, 32, 33, 36, 37, 38,
+    44, 46,
+  ],
+  eastWalls: [
+    10, 20, 30, 40, 50, 60,
+    18, 28, 38, 48, 58, 68,
+    23, 33, 53, 63,
+    26, 36, 46, 66,
+  ],
+  southLightWalls: [11, 21, 41, 51, 52],
+  eastLightWalls: [11, 21, 31, 41, 51, 61, 62],
+  southReinforcedWalls: [15, 25, 35],
+  eastReinforcedWalls: [24, 34],
+  eastElevatorDoors: [25, 35],
+  southClosedDoors: [14, 34, 45],
+  eastClosedDoors: [13, 43, 16, 56],
+  southOpenDoors: [],
+  eastOpenDoors: [],
+}
+
+export const MAP_LAYOUTS: Record<MapId, MapLayoutConfig> = {
+  classic: RANCH_LAYOUT,
+  beach: BEACH_LAYOUT,
+  brownstone: BROWNSTONE_LAYOUT,
+  highrise: HIGHRISE_LAYOUT,
 }

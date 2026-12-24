@@ -1,77 +1,97 @@
-import { Link } from 'react-router-dom'
-import { RotateCcw, ShieldCheck, Skull } from 'lucide-react'
+import { AlertTriangle, Trophy } from 'lucide-react'
+import { LOSE_DAMAGE, LOSE_LOST, WIN_RESCUED } from '@/shared/constants'
 import { countLost, countRescued, countWallDamage } from '@/shared/engine'
-import { MAX_WALL_DAMAGE, WIN_RESCUED } from '@/shared/constants'
 import type { RoomState } from '@/shared/types'
 
 interface OutcomeModalProps {
   room: RoomState
   onPlayAgain: () => void
+  onReturnLobby: () => void
+  onDismiss?: () => void
 }
 
-export default function OutcomeModal({ room, onPlayAgain }: OutcomeModalProps) {
+export default function OutcomeModal({ room, onPlayAgain, onReturnLobby, onDismiss }: OutcomeModalProps) {
   if (room.phase !== 'finished' || !room.outcome) return null
+
   const won = room.outcome === 'won'
+  const rescued = countRescued(room)
+  const lost = countLost(room)
+  const damage = countWallDamage(room)
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={won ? 'Mission Victory' : 'Mission Failed'}
+      aria-labelledby="outcome-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
     >
-      <div className="w-full max-w-md overflow-hidden rounded-xl border border-[#2A323D] bg-[#161B22] shadow-2xl">
-        <div className="cmd-hazard-stripe-h h-1.5 w-full" aria-hidden="true" />
-        <div className="flex flex-col items-center gap-4 p-6 text-center">
+      <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-7 shadow-2xl">
+        <div className="flex items-center gap-3">
           <div
-            className={`flex h-14 w-14 items-center justify-center rounded-full border ${
-              won
-                ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-300'
-                : 'border-red-500/70 bg-red-600/20 text-red-300'
+            className={`flex h-11 w-11 items-center justify-center rounded-lg ${
+              won ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400'
             }`}
           >
-            {won ? <ShieldCheck className="h-8 w-8" /> : <Skull className="h-8 w-8" />}
+            {won ? <Trophy className="h-6 w-6" /> : <AlertTriangle className="h-6 w-6" />}
           </div>
           <div>
-            <h2 className="font-display text-3xl font-bold uppercase tracking-wide text-slate-50">
-              {won ? 'Mission Accomplished' : 'Structure Lost'}
+            <h2
+              id="outcome-title"
+              className="font-display text-3xl font-bold tracking-wide text-slate-50"
+            >
+              {won ? 'Mission Complete' : 'Building Lost'}
             </h2>
-            <p className="mt-1 text-sm text-slate-300">{room.outcomeReason}</p>
+            <p className="text-sm text-slate-400">Turn {room.turnNumber}</p>
           </div>
-          <div className="grid w-full grid-cols-3 gap-2 rounded-lg border border-[#2A323D] bg-[#0F1319] p-3 font-mono text-xs tabular-nums">
-            <div>
-              <div className="text-[10px] uppercase text-slate-400">Saved</div>
-              <div className="mt-0.5 text-base font-bold text-emerald-300">
-                {countRescued(room)}/{WIN_RESCUED}
-              </div>
+        </div>
+
+        <p className="mt-4 text-sm leading-relaxed text-slate-300">{room.outcomeReason}</p>
+
+        <div className="mt-6 grid grid-cols-3 gap-4 border-y border-slate-800 py-4 text-center">
+          <div>
+            <div className="font-mono text-2xl font-semibold text-emerald-400 tabular-nums">
+              {rescued}/{WIN_RESCUED}
             </div>
-            <div>
-              <div className="text-[10px] uppercase text-slate-400">Lost</div>
-              <div className="mt-0.5 text-base font-bold text-rose-300">{countLost(room)}/4</div>
-            </div>
-            <div>
-              <div className="text-[10px] uppercase text-slate-400">Damage</div>
-              <div className="mt-0.5 text-base font-bold text-amber-300">
-                {countWallDamage(room)}/{MAX_WALL_DAMAGE}
-              </div>
-            </div>
+            <div className="text-xs text-slate-400">Saved</div>
           </div>
-          <div className="flex w-full items-center gap-2">
+          <div>
+            <div className="font-mono text-2xl font-semibold text-red-400 tabular-nums">
+              {lost}/{LOSE_LOST}
+            </div>
+            <div className="text-xs text-slate-400">Lost</div>
+          </div>
+          <div>
+            <div className="font-mono text-2xl font-semibold text-amber-400 tabular-nums">
+              {damage}/{LOSE_DAMAGE}
+            </div>
+            <div className="text-xs text-slate-400">Damage</div>
+          </div>
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5">
+          {onDismiss && (
             <button
               type="button"
-              onClick={onPlayAgain}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-[#F59E0B] px-4 py-2.5 font-display text-sm font-bold uppercase tracking-wider text-slate-950 transition-colors hover:bg-amber-400"
+              onClick={onDismiss}
+              className="rounded-md border border-slate-700 px-3.5 py-2 text-sm font-medium text-slate-200 transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap shrink-0"
             >
-              <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              Play Again
+              View Board
             </button>
-            <Link
-              to="/"
-              className="inline-flex items-center justify-center rounded-md border border-[#2A323D] bg-[#0F1319] px-4 py-2.5 font-display text-sm font-bold uppercase tracking-wider text-slate-200 transition-colors hover:border-slate-500"
-            >
-              Home
-            </Link>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={onReturnLobby}
+            className="rounded-md border border-slate-700 px-3.5 py-2 text-sm font-medium text-slate-200 transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap shrink-0"
+          >
+            Return to Lobby
+          </button>
+          <button
+            type="button"
+            onClick={onPlayAgain}
+            className="rounded-md bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap shrink-0"
+          >
+            Play Again
+          </button>
         </div>
       </div>
     </div>
