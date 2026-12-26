@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { MapPin } from 'lucide-react'
 import { MAP_OPTIONS, type MapOption } from '@/shared/constants'
 import type { MapId } from '@/shared/types'
+import brownstoneThumbImg from '@/assets/images/brownstone_n_kitchen_1798157322868.jpg'
+import highriseThumbImg from '@/assets/images/highrise_exec_office_1798217586553.jpg'
 
 interface MapPickerProps {
   value: MapId
@@ -54,7 +56,13 @@ function MapCard({
           </div>
         ) : (
           <img
-            src={option.thumbnail}
+            src={
+              option.id === 'brownstone'
+                ? brownstoneThumbImg
+                : option.id === 'highrise'
+                  ? highriseThumbImg
+                  : option.thumbnail
+            }
             alt={option.label}
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}

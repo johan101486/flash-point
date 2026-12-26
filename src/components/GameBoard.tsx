@@ -1075,6 +1075,66 @@ export default function GameBoard({
           {/* Layer 1: Modular realistic room interiors & map-themed exterior */}
           <BoardRoomsLayer mapId={room.mapId} />
 
+          {/* Layer 1.25: Red dashed Deck Gun quadrant outlines (Ranch House, Beach House, Brownstone & High Rise, Q0–Q3 wrapping Engine bays) */}
+          {isExperienced && (room.mapId === 'classic' || room.mapId === 'beach' || room.mapId === 'brownstone' || room.mapId === 'highrise') && (
+            <svg
+              viewBox="0 0 100 80"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[4] h-full w-full"
+            >
+              {(room.mapId === 'brownstone'
+                ? [
+                    { q: 0 as const, points: '0,0 10,0 10,10 50,10 50,40 10,40 10,20 0,20', labelX: 12.2, labelY: 13.2 },
+                    { q: 1 as const, points: '90,0 100,0 100,20 90,20 90,40 50,40 50,10 90,10', labelX: 52.2, labelY: 13.2 },
+                    { q: 2 as const, points: '50,40 90,40 90,60 100,60 100,80 90,80 90,70 50,70', labelX: 52.2, labelY: 43.2 },
+                    { q: 3 as const, points: '10,40 50,40 50,70 10,70 10,80 0,80 0,60 10,60', labelX: 12.2, labelY: 43.2 },
+                  ]
+                : room.mapId === 'highrise'
+                  ? [
+                      { q: 0 as const, points: '30,0 50,0 50,40 10,40 10,10 30,10', labelX: 12.2, labelY: 13.2 },
+                      { q: 1 as const, points: '50,10 90,10 90,20 100,20 100,40 50,40', labelX: 52.2, labelY: 13.2 },
+                      { q: 2 as const, points: '50,40 90,40 90,70 70,70 70,80 50,80', labelX: 52.2, labelY: 43.2 },
+                      { q: 3 as const, points: '0,40 50,40 50,70 10,70 10,60 0,60', labelX: 12.2, labelY: 43.2 },
+                    ]
+                  : [
+                      { q: 0 as const, points: '0,10 50,10 50,40 10,40 10,30 0,30', labelX: 12.2, labelY: 13.2 },
+                      { q: 1 as const, points: '70,0 90,0 90,40 50,40 50,10 70,10', labelX: 52.2, labelY: 13.2 },
+                      { q: 2 as const, points: '50,40 90,40 90,50 100,50 100,70 50,70', labelX: 52.2, labelY: 43.2 },
+                      { q: 3 as const, points: '10,40 50,40 50,70 30,70 30,80 10,80', labelX: 12.2, labelY: 43.2 },
+                    ]
+              ).map(({ q, points, labelX, labelY }) => {
+                const isActive =
+                  hoveredEngineSpotCfg?.quadrant === q ||
+                  pendingShot?.quadrant === q
+                return (
+                  <g key={q}>
+                    <polygon
+                      points={points}
+                      fill={isActive ? 'rgba(220,38,38,0.08)' : 'none'}
+                      stroke={isActive ? 'rgba(248,113,113,0.95)' : 'rgba(220,38,38,0.58)'}
+                      strokeWidth={isActive ? 0.58 : 0.36}
+                      strokeDasharray="1.8 1.2"
+                      strokeLinejoin="round"
+                    />
+                    {isActive && (
+                      <text
+                        x={labelX}
+                        y={labelY}
+                        fill="rgba(254,202,202,0.95)"
+                        fontSize="2.7"
+                        fontWeight="800"
+                        fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                      >
+                        Q{q}
+                      </text>
+                    )}
+                  </g>
+                )
+              })}
+            </svg>
+          )}
+
           {/* Layer 1.5: Exact 2-cell Emergency Vehicles overlay (non-blocking, below firefighter tokens) */}
           {isExperienced && engineConfig && (
             (() => {
@@ -1161,9 +1221,9 @@ export default function GameBoard({
                     key={spot.id}
                     aria-hidden="true"
                     style={style}
-                    className="pointer-events-none absolute z-[25] flex items-center justify-center rounded-md border-2 border-dashed border-amber-300/45 bg-red-500/10"
+                    className="pointer-events-none absolute z-[25] flex items-center justify-center rounded-md border-2 border-dashed border-orange-300/45 bg-orange-500/12"
                   >
-                    <span className="rounded bg-slate-950/75 px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-amber-200/75 whitespace-nowrap">
+                    <span className="rounded bg-slate-950/75 px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-orange-200/80 whitespace-nowrap">
                       Engine · Q{spot.quadrant}
                     </span>
                   </div>
@@ -1184,10 +1244,10 @@ export default function GameBoard({
                     setHoveredPlaceSpot(null)
                     onAction({ type: 'PLACE_VEHICLE', vehicle: 'engine', spot: spot.id })
                   }}
-                  className={`absolute z-[25] flex cursor-pointer items-center justify-center rounded-md border-2 border-dashed transition-all duration-150 focus-visible:outline-2 focus-visible:outline-amber-200 ${
+                  className={`absolute z-[25] flex cursor-pointer items-center justify-center rounded-md border-2 border-dashed transition-all duration-150 focus-visible:outline-2 focus-visible:outline-orange-200 ${
                     isHovered
-                      ? 'border-amber-100 bg-red-500/32 shadow-[0_0_24px_rgba(251,191,36,0.75)]'
-                      : 'border-amber-300 bg-red-500/20 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
+                      ? 'border-orange-100 bg-orange-500/35 shadow-[0_0_24px_rgba(249,115,22,0.75)]'
+                      : 'border-orange-300 bg-orange-500/22 shadow-[0_0_16px_rgba(249,115,22,0.45)]'
                   }`}
                 >
                   {isHovered ? (
@@ -1204,7 +1264,7 @@ export default function GameBoard({
                       }}
                     />
                   ) : (
-                    <span className="pointer-events-none rounded border border-amber-300/60 bg-slate-950/88 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-amber-100 shadow whitespace-nowrap">
+                    <span className="pointer-events-none rounded border border-orange-300/65 bg-slate-950/88 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-orange-100 shadow whitespace-nowrap">
                       {isHoriz ? `Engine · Q${spot.quadrant}` : `Q${spot.quadrant}`}
                     </span>
                   )}
@@ -1537,11 +1597,13 @@ export default function GameBoard({
                 title={
                   roomLabel
                     ? `${roomLabel}${hazard ? ` · ${hazard}` : ''}${isHotSpot ? ' · Hot Spot' : ''}${isHazmat ? ' · Hazmat' : ''}`
-                    : isAmbulance
-                      ? 'Ambulance bay'
-                      : isEngine
-                        ? 'Fire Engine bay (2 AP swap role)'
-                        : undefined
+                    : restricted
+                      ? 'Restricted neighboring unit — firefighters cannot enter, though the shared party wall can take damage.'
+                      : isAmbulance
+                        ? 'Ambulance bay'
+                        : isEngine
+                          ? 'Fire Engine bay (2 AP swap role)'
+                          : undefined
                 }
                 aria-label={ariaLabel}
                 className={`group/cell relative flex min-h-[44px] items-center justify-center border transition-colors focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-amber-300 ${
@@ -1692,16 +1754,6 @@ export default function GameBoard({
                   </span>
                 )}
 
-                {/* Brownstone neighboring building restricted overlay */}
-                {restricted && (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-950/35 text-[8px] font-semibold uppercase tracking-wide text-slate-300/80"
-                  >
-                    Neighbor
-                  </span>
-                )}
-
                 {/* High Rise Elevator shaft state badge */}
                 {isElevator && (
                   <span
@@ -1813,7 +1865,7 @@ export default function GameBoard({
                 )}
 
                 {/* Subtle exterior dice rulers: 1-6 ROW (left/right, Red d6) & 1-8 COL (top/bottom, Black d8) */}
-                {outside && occupants.length === 0 && !isAmbulance && !isEngine && (() => {
+                {(outside || restricted) && occupants.length === 0 && !isAmbulance && !isEngine && (() => {
                   const isRowRuler = (col === 0 || col === BOARD_COLS - 1) && row >= 1 && row <= BOARD_ROWS - 2
                   const isColRuler = (row === 0 || row === BOARD_ROWS - 1) && col >= 1 && col <= BOARD_COLS - 2
                   if (!isRowRuler && !isColRuler) return null

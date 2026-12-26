@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   AMBULANCE_CELLS,
   getAmbulanceSpotConfig,
+  getAmbulanceSpotsForMap,
   getDriveApCost,
+  getEngineSpotsForMap,
   getVehicleTrackDistance,
   INITIAL_FIRE_CELLS,
   LOSE_DAMAGE,
@@ -709,21 +711,21 @@ describe('experienced ruleset', () => {
     const state = makeExpState([makePlayer('p1', 'Alex')])
     state.boundaries = {}
     state.hazards = {}
-    state.vehicles = { engineSpot: 'eng_tl', ambulanceSpot: 'amb_top' } // eng [2,3], amb [4,5] (same top edge, zero overlap!)
-    state.players[0].location = 14
+    state.vehicles = { engineSpot: 'eng_tr', ambulanceSpot: 'amb_top' } // eng [7,8], amb [5,6] (same top edge, zero overlap!)
+    state.players[0].location = 16
     state.players[0].ap = 8
     state.players[0].carriedVictimId = 0
-    state.victims[0] = { ...state.victims[0], kind: 'woman1', status: 'revealed', location: 14, carriedBy: 'p1', treated: false }
+    state.victims[0] = { ...state.victims[0], kind: 'woman1', status: 'revealed', location: 16, carriedBy: 'p1', treated: false }
 
-    // Stepping outside at cell 3 (Fire Engine bay, NOT ambulance [4,5]) must NOT save victim yet
-    const stepLeft = applyGameAction(state, { type: 'MOVE_PLAYER', location: 13 }, 'p1')
-    const atEngine = applyGameAction(stepLeft.state, { type: 'MOVE_PLAYER', location: 3 }, 'p1')
+    // Stepping outside at cell 7 (Fire Engine bay, NOT ambulance [5,6]) must NOT save victim yet
+    const stepRight = applyGameAction(state, { type: 'MOVE_PLAYER', location: 17 }, 'p1')
+    const atEngine = applyGameAction(stepRight.state, { type: 'MOVE_PLAYER', location: 7 }, 'p1')
     expect(atEngine.error).toBeNull()
     expect(atEngine.state.players[0].carriedVictimId).toBe(0)
     expect(countRescued(atEngine.state)).toBe(0)
 
-    // Moving into Ambulance bay (cell 4) saves victim immediately
-    const saved = applyGameAction(atEngine.state, { type: 'MOVE_PLAYER', location: 4 }, 'p1')
+    // Moving into Ambulance bay (cell 6) saves victim immediately
+    const saved = applyGameAction(atEngine.state, { type: 'MOVE_PLAYER', location: 6 }, 'p1')
     expect(saved.error).toBeNull()
     expect(saved.state.players[0].carriedVictimId).toBeNull()
     expect(countRescued(saved.state)).toBe(1)
@@ -792,21 +794,21 @@ describe('experienced ruleset', () => {
       makePlayer('p1', 'Drv', { role: 'driver' }),
       makePlayer('p2', 'Mate', { role: 'generalist' }),
     ])
-    rideState.vehicles = { engineSpot: 'eng_br', ambulanceSpot: 'amb_top' } // eng [76,77], amb [4,5]
-    rideState.players[0].location = 76
+    rideState.vehicles = { engineSpot: 'eng_br', ambulanceSpot: 'amb_top' } // eng [59,69], amb [5,6]
+    rideState.players[0].location = 59
     rideState.players[0].ap = 6
-    rideState.players[1].location = 5 // slot 1 on Ambulance
+    rideState.players[1].location = 6 // slot 1 on Ambulance
     rideState.players[1].carriedVictimId = 0
-    rideState.victims[0] = { ...rideState.victims[0], kind: 'dog', status: 'revealed', location: 5, carriedBy: 'p2' }
+    rideState.victims[0] = { ...rideState.victims[0], kind: 'dog', status: 'revealed', location: 6, carriedBy: 'p2' }
 
-    // Drive Fire Engine opposite (eng_br -> eng_tl) costs 4 AP and carries Driver slot 0 (76 -> 2)
+    // Drive Fire Engine opposite (eng_br -> eng_tl) costs 4 AP and carries Driver slot 0 (59 -> 10)
     const oppDrive = applyGameAction(rideState, { type: 'DRIVE_VEHICLE', vehicle: 'engine', spot: 'eng_tl' }, 'p1')
     expect(oppDrive.error).toBeNull()
     expect(oppDrive.state.vehicles.engineSpot).toBe('eng_tl')
-    expect(oppDrive.state.players[0].location).toBe(2)
+    expect(oppDrive.state.players[0].location).toBe(10)
     expect(oppDrive.state.players[0].ap).toBe(2)
 
-    // Drive Ambulance adjacent (amb_top -> amb_right) costs 2 AP, carries Mate slot 1 (5 -> 49), and rescues Victim
+    // Drive Ambulance adjacent (amb_top -> amb_right) costs 2 AP, carries Mate slot 1 (6 -> 49), and rescues Victim
     const ambDrive = applyGameAction(oppDrive.state, { type: 'DRIVE_VEHICLE', vehicle: 'ambulance', spot: 'amb_right' }, 'p1')
     expect(ambDrive.error).toBeNull()
     expect(ambDrive.state.vehicles.ambulanceSpot).toBe('amb_right')
@@ -852,7 +854,7 @@ describe('experienced ruleset', () => {
     expect(applyGameAction(gunState, { type: 'ROLL_DECK_GUN' }, 'p1').error).toMatch(/Fire Engine/i)
 
     // Safety check: firefighter inside target quadrant blocks shot and names who is blocking
-    gunState.players[0].location = 2
+    gunState.players[0].location = 10
     gunState.players[1].location = 11 // inside Q0
     const blockedErr = applyGameAction(gunState, { type: 'ROLL_DECK_GUN' }, 'p1').error
     expect(blockedErr).toMatch(/Q0/i)
@@ -897,7 +899,7 @@ describe('experienced ruleset', () => {
       makePlayer('p2', 'Mate', { role: 'cafs' }),
     ])
     mateGun.vehicles = { engineSpot: 'eng_tl', ambulanceSpot: 'amb_bottom' }
-    mateGun.players[0].location = 3
+    mateGun.players[0].location = 20
     mateGun.players[0].ap = 3
     mateGun.players[1].location = 68
     expect(applyGameAction(mateGun, { type: 'ROLL_DECK_GUN' }, 'p1').error).toMatch(/4 AP/i)
@@ -935,7 +937,7 @@ describe('experienced ruleset', () => {
       makePlayer('p2', 'Blair', { role: 'cafs' }),
     ])
     state.vehicles = { engineSpot: 'eng_br', ambulanceSpot: 'amb_top' }
-    state.players[0].location = 76 // Fire Engine bay
+    state.players[0].location = 59 // Fire Engine bay
     state.players[0].ap = 7 // Generalist (base 5) with 2 saved AP
     state.startedOnEngineBay = true
     state.turnActionTaken = false
@@ -944,7 +946,7 @@ describe('experienced ruleset', () => {
     expect(taken.error).toBeTruthy()
 
     // Mid-turn swap blocked once any action was taken
-    const movedFirst = applyGameAction(state, { type: 'MOVE_PLAYER', location: 77 }, 'p1')
+    const movedFirst = applyGameAction(state, { type: 'MOVE_PLAYER', location: 69 }, 'p1')
     expect(applyGameAction(movedFirst.state, { type: 'SWAP_ROLE', role: 'rescue' }, 'p1').error).toMatch(/first action/i)
 
     // Must start turn on Engine bay
@@ -970,10 +972,10 @@ describe('experienced ruleset', () => {
       makePlayer('p1', 'Gen', { role: 'generalist' }),
       makePlayer('p2', 'Med', { role: 'paramedic' }),
     ])
-    state.vehicles = { engineSpot: 'eng_br', ambulanceSpot: 'amb_top' } // eng [76,77], amb [4,5]
-    state.players[0].location = 76
+    state.vehicles = { engineSpot: 'eng_br', ambulanceSpot: 'amb_top' } // eng [59,69], amb [5,6]
+    state.players[0].location = 59
     state.players[0].ap = 6
-    state.players[1].location = 4 // slot 0 on Ambulance
+    state.players[1].location = 5 // slot 0 on Ambulance
     state.victims[0] = { ...state.victims[0], kind: 'woman1', status: 'revealed', location: 49, carriedBy: null }
 
     // Non-driver cannot skip riding when driving Engine
@@ -984,7 +986,7 @@ describe('experienced ruleset', () => {
     )
     expect(mustRide.error).toMatch(/must ride/i)
 
-    // Non-driver can drive Engine from its bay and choose destination slot 1 (cell 49 on eng_tr [39,49]? wait check eng_tr cells)
+    // Non-driver can drive Engine from its bay and choose destination slot 1
     const engDrive = applyGameAction(
       state,
       { type: 'DRIVE_VEHICLE', vehicle: 'engine', spot: 'eng_tr', riders: [{ playerId: 'p1', slot: 1 }] },
@@ -1003,7 +1005,7 @@ describe('experienced ruleset', () => {
     )
     expect(remoteAmb.error).toBeNull()
     expect(remoteAmb.state.vehicles.ambulanceSpot).toBe('amb_right')
-    expect(remoteAmb.state.players[1].location).toBe(4) // stayed behind
+    expect(remoteAmb.state.players[1].location).toBe(5) // stayed behind
     expect(countRescued(remoteAmb.state)).toBe(1) // rescued ground victim on cell 49
     expect(remoteAmb.state.players[0].ap).toBe(2)
 
@@ -1019,12 +1021,12 @@ describe('experienced ruleset', () => {
   it('lets a firefighter carry 1 untreated victim and lead 1 treated victim simultaneously for 2 AP, rescues both at Ambulance, and loses both on knockdown', () => {
     const state = makeExpState([makePlayer('p1', 'Alex', { role: 'generalist' })])
     state.boundaries = {}
-    state.hazards = { 24: 'fire' }
-    state.vehicles = { engineSpot: 'eng_br', ambulanceSpot: 'amb_top' } // amb [4,5]
-    state.players[0].location = 14
+    state.hazards = { 25: 'fire' }
+    state.vehicles = { engineSpot: 'eng_br', ambulanceSpot: 'amb_top' } // amb [5,6]
+    state.players[0].location = 15
     state.players[0].ap = 6
-    state.victims[0] = { ...state.victims[0], kind: 'man1', status: 'revealed', location: 14, carriedBy: null, treated: false }
-    state.victims[1] = { ...state.victims[1], kind: 'child1', status: 'revealed', location: 14, carriedBy: null, treated: true }
+    state.victims[0] = { ...state.victims[0], kind: 'man1', status: 'revealed', location: 15, carriedBy: null, treated: false }
+    state.victims[1] = { ...state.victims[1], kind: 'child1', status: 'revealed', location: 15, carriedBy: null, treated: true }
 
     const picked = applyGameAction(state, { type: 'TOGGLE_CARRY_VICTIM', victimId: 0 }, 'p1')
     expect(picked.error).toBeNull()
@@ -1034,10 +1036,10 @@ describe('experienced ruleset', () => {
     expect(led.state.players[0].ledVictimId).toBe(1)
 
     // Cannot enter fire while leading treated victim
-    expect(applyGameAction(led.state, { type: 'MOVE_PLAYER', location: 24 }, 'p1').error).toMatch(/fire/i)
+    expect(applyGameAction(led.state, { type: 'MOVE_PLAYER', location: 25 }, 'p1').error).toMatch(/fire/i)
 
-    // Moving to Ambulance bay (cell 4) costs 2 AP (no penalty for led victim) and rescues BOTH
-    const moved = applyGameAction(led.state, { type: 'MOVE_PLAYER', location: 4 }, 'p1')
+    // Moving to Ambulance bay (cell 5) costs 2 AP (no penalty for led victim) and rescues BOTH
+    const moved = applyGameAction(led.state, { type: 'MOVE_PLAYER', location: 5 }, 'p1')
     expect(moved.error).toBeNull()
     expect(moved.state.players[0].ap).toBe(4)
     expect(moved.state.players[0].carriedVictimId).toBeNull()
@@ -1233,7 +1235,7 @@ describe('turn history event log', () => {
     expect(placedAmb.error).toBeNull()
     expect(placedAmb.state.eventLog[0].turnNumber).toBe(0)
 
-    placedAmb.state.players[0].location = 76 // Engine bay
+    placedAmb.state.players[0].location = 59 // Engine bay (eng_br [59,69])
     placedAmb.state.players[0].ap = 6
     placedAmb.state.startedOnEngineBay = true
     placedAmb.state.turnActionTaken = false
@@ -1508,6 +1510,103 @@ describe('Urban Structures expansion', () => {
     expect(climbed.error).toBeNull()
     expect(climbed.state.players[0].location).toBe(13)
     expect(climbed.state.players[0].ap).toBe(0)
+  })
+
+  it('matches High Rise photo wall/door layout and Fire Engine-only bays', () => {
+    const state = makeUrbanState('highrise', [makePlayer('p1', 'Alex', { role: 'generalist' })])
+    state.hazards = {}
+
+    // 4 Fire Engine bays, zero overlaps, NO Ambulance spots
+    const engSpots = getEngineSpotsForMap('highrise')
+    expect(engSpots.map((s) => ({ q: s.quadrant, cells: s.cells }))).toEqual([
+      { q: 0, cells: [3, 4] },
+      { q: 1, cells: [29, 39] },
+      { q: 2, cells: [75, 76] },
+      { q: 3, cells: [40, 50] },
+    ])
+    expect(getAmbulanceSpotsForMap('highrise')).toEqual([])
+    const allCells = engSpots.flatMap((s) => s.cells)
+    expect(new Set(allCells).size).toBe(8)
+
+    // Photo-verified wall/door fixes:
+    expect(state.boundaries[boundaryKey(36, 46)]).toBeUndefined() // open red lobby passage
+    expect(state.boundaries[boundaryKey(31, 41)]?.kind).toBe('wall')
+    expect(state.boundaries[boundaryKey(31, 41)]?.wallType).toBeUndefined() // standard, not light
+    expect(state.boundaries[boundaryKey(53, 63)]?.kind).toBe('wall')
+    expect(state.boundaries[boundaryKey(53, 63)]?.wallType).toBe('light') // added light wall
+    expect(state.boundaries[boundaryKey(61, 62)]).toBeUndefined() // removed extra light wall
+    expect(state.boundaries[boundaryKey(46, 47)]?.kind).toBe('door') // SE lobby doorway at 46
+    expect(state.boundaries[boundaryKey(56, 57)]?.kind).toBe('wall') // regular wall at 56
+  })
+
+  it('rescues unattended victims and removes carried/floor hazmat when closing High Rise elevator', () => {
+    const state = makeUrbanState('highrise', [makePlayer('p1', 'Alex', { role: 'generalist' })])
+    state.hazards = {}
+    state.vehicles = { engineSpot: 'eng_tl', ambulanceSpot: null }
+    const elevKey = boundaryKey(25, 26)
+    state.boundaries[elevKey].status = 1 // open at High Rise floor
+    state.players[0].location = 25
+    state.players[0].ap = 6
+    state.players[0].carriedHazmat = true
+    state.hazmatCells = [25]
+    state.victims[0] = {
+      ...state.victims[0],
+      kind: 'woman1',
+      status: 'revealed',
+      location: 25,
+      carriedBy: null,
+      ledBy: null,
+    }
+    const prevRetrieved = state.hazmatsRetrieved ?? 0
+
+    const closed = applyGameAction(state, { type: 'TOGGLE_DOOR', key: elevKey }, 'p1')
+    expect(closed.error).toBeNull()
+    expect(countRescued(closed.state)).toBe(1)
+    expect(closed.state.players[0].carriedHazmat).toBe(false)
+    expect(closed.state.hazmatCells).not.toContain(25)
+    expect(closed.state.hazmatsRetrieved).toBe(prevRetrieved + 2)
+  })
+
+  it('distinguishes open-cab knock down vs closed-lobby return when an elevator door is destroyed', () => {
+    // Open elevator door: knocks down firefighter, loses carried victim & ground victim, removes hazmat
+    const openState = makeUrbanState('highrise', [makePlayer('p1', 'Alex', { role: 'generalist' })])
+    openState.hazards = {}
+    openState.vehicles = { engineSpot: 'eng_tl', ambulanceSpot: null }
+    const elevKey = boundaryKey(25, 26)
+    openState.boundaries[elevKey].status = 1 // open
+    openState.players[0].location = 25
+    openState.players[0].carriedVictimId = 0
+    openState.players[0].carriedHazmat = true
+    openState.hazmatCells = [25]
+    openState.victims[0] = { ...openState.victims[0], kind: 'man1', status: 'revealed', location: 25, carriedBy: 'p1', ledBy: null }
+    openState.victims[1] = { ...openState.victims[1], kind: 'woman1', status: 'revealed', location: 25, carriedBy: null, ledBy: null }
+
+    resolveExplosion(openState, 26)
+    expect(openState.destroyedElevators).toContain(25)
+    expect(openState.players[0].location).toBe(3)
+    expect(openState.players[0].carriedVictimId).toBeNull()
+    expect(openState.players[0].carriedHazmat).toBe(false)
+    expect(openState.hazmatCells).not.toContain(25)
+    expect(countLost(openState)).toBe(2)
+
+    // Closed elevator door (waiting in Lobby): firefighter returned safely to Engine without losing carried victim/hazmat
+    const closedState = makeUrbanState('highrise', [makePlayer('p2', 'Bea', { role: 'generalist' })])
+    closedState.hazards = {}
+    closedState.vehicles = { engineSpot: 'eng_br', ambulanceSpot: null }
+    closedState.boundaries[elevKey].status = 0 // closed -> in Lobby
+    closedState.players[0].location = 25
+    closedState.players[0].inLobby = true
+    closedState.players[0].carriedVictimId = 0
+    closedState.players[0].carriedHazmat = true
+    closedState.victims[0] = { ...closedState.victims[0], kind: 'man1', status: 'revealed', location: 25, carriedBy: 'p2', ledBy: null }
+
+    resolveExplosion(closedState, 26)
+    expect(closedState.destroyedElevators).toContain(25)
+    expect(closedState.players[0].location).toBe(75)
+    expect(closedState.players[0].inLobby).toBe(false)
+    expect(closedState.players[0].carriedVictimId).toBe(0)
+    expect(closedState.players[0].carriedHazmat).toBe(true)
+    expect(countLost(closedState)).toBe(0)
   })
 
   it('enforces all 8 optional Urban Structures scenarios', () => {
@@ -2226,6 +2325,84 @@ describe('game sessions compaction, summaries, and multiplayer restore', () => {
     const carried = res.state.victims.find((v) => v.id === 777)
     expect(carried?.status).toBe('revealed')
     expect(carried?.carriedBy).toBe('p1')
+  })
+
+  it('matches Brownstone PDF door-blast smoke ignition, shared party wall damage, and first explosion table', () => {
+    const state = createInitialRoomState(
+      'brownstone-pdf',
+      'Brownstone PDF',
+      'solo',
+      [makePlayer('p1', 'Alex', { role: 'generalist' })],
+      () => 0.1,
+      'brownstone',
+      'experienced',
+      'recruit',
+      { engineSpot: 'eng_tl', ambulanceSpot: 'amb_top' },
+      [],
+    )
+    state.phase = 'playing'
+    state.hazards = { 33: 'fire', 34: 'smoke' }
+    state.boundaries['33,34'].status = 0 // closed interior door between kitchen (33) and hallway (34)
+
+    // Explosion on 33 hits closed door 33,34
+    resolveExplosion(state, 33)
+    expect(state.boundaries['33,34'].status).toBe(2) // closed door destroyed
+    expect(state.hazards[34]).toBe('fire') // smoke immediately behind destroyed door flips to fire
+
+    // Shared party wall (1,11) takes damage cubes yet stays impassable even at status 2
+    state.boundaries['1,11'].status = 0
+    state.players[0].location = 11
+    state.players[0].ap = 4
+    const dmgBefore = countWallDamage(state)
+    const chop1 = applyGameAction(state, { type: 'DAMAGE_WALL', key: '1,11' }, 'p1')
+    expect(chop1.error).toBeNull()
+    expect(chop1.state.boundaries['1,11'].status).toBe(1)
+    const chop2 = applyGameAction(chop1.state, { type: 'DAMAGE_WALL', key: '1,11' }, 'p1')
+    expect(chop2.error).toBeNull()
+    expect(chop2.state.boundaries['1,11'].status).toBe(2)
+    expect(countWallDamage(chop2.state)).toBe(dmgBefore + 2)
+    const enterAttempt = applyGameAction(chop2.state, { type: 'MOVE_PLAYER', location: 1 }, 'p1')
+    expect(enterAttempt.error).toBeTruthy()
+  })
+
+  it('matches Ranch House and Beach House photo parking bays with zero overlap and clockwise Q0-Q3 pairing', () => {
+    for (const mapId of ['classic', 'beach'] as const) {
+      const eng = getEngineSpotsForMap(mapId)
+      const amb = getAmbulanceSpotsForMap(mapId)
+      expect(amb.map((s) => s.cells)).toEqual([
+        [5, 6],
+        [39, 49],
+        [73, 74],
+        [30, 40],
+      ])
+      expect(eng.map((s) => ({ q: s.quadrant, cells: s.cells }))).toEqual([
+        { q: 0, cells: [10, 20] },
+        { q: 1, cells: [7, 8] },
+        { q: 2, cells: [59, 69] },
+        { q: 3, cells: [71, 72] },
+      ])
+      const allCells = [...amb.flatMap((s) => [...s.cells]), ...eng.flatMap((s) => [...s.cells])]
+      expect(new Set(allCells).size).toBe(16)
+    }
+  })
+
+  it('matches Brownstone photo parking bays with zero overlap and corner Q0-Q3 pairing', () => {
+    const eng = getEngineSpotsForMap('brownstone')
+    const amb = getAmbulanceSpotsForMap('brownstone')
+    expect(amb.map((s) => s.cells)).toEqual([
+      [20, 30],
+      [29, 39],
+      [49, 59],
+      [40, 50],
+    ])
+    expect(eng.map((s) => ({ q: s.quadrant, cells: s.cells }))).toEqual([
+      { q: 0, cells: [0, 10] },
+      { q: 1, cells: [9, 19] },
+      { q: 2, cells: [69, 79] },
+      { q: 3, cells: [60, 70] },
+    ])
+    const allCells = [...amb.flatMap((s) => [...s.cells]), ...eng.flatMap((s) => [...s.cells])]
+    expect(new Set(allCells).size).toBe(16)
   })
 })
 

@@ -1609,9 +1609,10 @@ function evaluateOutcome(state: RoomState): 'won' | 'lost' | null {
 function destroyElevatorShaft(
   state: RoomState,
   shaftCell: number,
+  wasOpen: boolean,
   recorder?: ResolutionRecorder,
   doorKey?: string,
-): void {
+): { narration: string } {
   const destroyed = state.destroyedElevators ? state.destroyedElevators.slice() : []
   if (!destroyed.includes(shaftCell)) destroyed.push(shaftCell)
   state.destroyedElevators = destroyed
@@ -1619,39 +1620,134 @@ function destroyElevatorShaft(
   const engineDest = state.vehicles.engineSpot
     ? getEngineSpotConfig(state.vehicles.engineSpot, state.mapId).cells[0]
     : HIGHRISE_ENGINE_FALLBACK
-  const ejected: number[] = []
-  const ejectedNames: string[] = []
+
+  // Remove any hazmat barrel sitting inside the destroyed elevator shaft
+  let hazmatRemoved = false
+  if (state.hazmatCells && state.hazmatCells.includes(shaftCell)) {
+    state.hazmatCells = state.hazmatCells.filter((c) => c !== shaftCell)
+    hazmatRemoved = true
+    pushEvent(state, 'A hazmat barrel inside the destroyed elevator shaft was removed from the game.', 'warning', {
+      category: 'hazard',
+    })
+  }
+
+  // Any victim sitting inside the elevator shaft is lost
+  let victimsLost = 0
+  for (const victim of state.victims) {
+    if (
+      victim.location === shaftCell &&
+      (victim.status === 'revealed' || victim.status === 'unrevealed') &&
+      victim.carriedBy === null &&
+      (victim.ledBy ?? null) === null
+    ) {
+      victim.status = 'lost'
+      victim.location = null
+      victim.carriedBy = null
+      victim.ledBy = null
+      victimsLost++
+      pushEvent(state, `A ${VICTIM_LABELS[victim.kind].toLowerCase()} in the destroyed elevator was lost!`, 'danger', {
+        category: 'hazard',
+      })
+    }
+  }
+
+  const affectedCells: number[] = []
+  const affectedNames: string[] = []
+  let knockedDownCount = 0
   for (const p of state.players) {
-    if (p.location === shaftCell) {
+    if (p.location !== shaftCell) continue
+    affectedCells.push(engineDest)
+    affectedNames.push(p.name)
+    if (wasOpen) {
+      // Door open = cab on High Rise floor: firefighter is knocked down & returned to Fire Engine
       p.location = engineDest
       p.inLobby = false
-      ejected.push(engineDest)
-      ejectedNames.push(p.name)
-      pushEvent(state, `${p.name} was returned to the Fire Engine when the elevator shaft was destroyed (not a knock down).`, 'warning', {
+      knockedDownCount++
+      if (p.carriedVictimId !== null) {
+        const carried = state.victims.find((v) => v.id === p.carriedVictimId)
+        if (carried && (carried.status === 'revealed' || carried.status === 'unrevealed')) {
+          carried.status = 'lost'
+          carried.carriedBy = null
+          carried.ledBy = null
+          carried.location = null
+          victimsLost++
+        }
+        p.carriedVictimId = null
+      }
+      if ((p.ledVictimId ?? null) !== null) {
+        const led = state.victims.find((v) => v.id === p.ledVictimId)
+        if (led && (led.status === 'revealed' || led.status === 'unrevealed')) {
+          led.status = 'lost'
+          led.carriedBy = null
+          led.ledBy = null
+          led.location = null
+          victimsLost++
+        }
+        p.ledVictimId = null
+      }
+      if (p.carriedHazmat) {
+        p.carriedHazmat = false
+        hazmatRemoved = true
+        pushEvent(state, `${p.name}'s hazmat barrel was destroyed with the open elevator shaft and removed.`, 'warning', {
+          category: 'hazard',
+          actorName: p.name,
+        })
+      }
+      pushEvent(state, `${p.name} was knocked down in the open elevator when the door was destroyed and returned to the Fire Engine.`, 'danger', {
+        category: 'hazard',
+        actorName: p.name,
+      })
+    } else {
+      // Door closed = waiting in Lobby: returned safely to Fire Engine without knock down
+      p.location = engineDest
+      p.inLobby = false
+      pushEvent(state, `${p.name} was waiting in the Lobby and returned to the Fire Engine when the elevator shaft was destroyed (not a knock down).`, 'warning', {
         category: 'hazard',
         actorName: p.name,
       })
     }
   }
+
   pushEvent(state, 'An elevator door was destroyed! That elevator shaft is permanently out of service (2 permanent Fire markers).', 'danger', {
     category: 'hazard',
   })
+
+  if (hasScenario(state, 'save_structure') && knockedDownCount > 0) {
+    state.phase = 'finished'
+    state.outcome = 'lost'
+    state.outcomeReason = 'A firefighter was knocked down during Save the Structure!'
+    pushEvent(state, state.outcomeReason, 'danger', { category: 'hazard' })
+  }
+
+  const extras: string[] = []
+  if (affectedNames.length > 0) {
+    extras.push(
+      wasOpen
+        ? `knocked down ${affectedNames.join(', ')} (returned to Fire Engine)`
+        : `returned ${affectedNames.join(', ')} from Lobby to Fire Engine`,
+    )
+  }
+  if (victimsLost > 0) extras.push(`${victimsLost} victim${victimsLost === 1 ? '' : 's'} lost`)
+  if (hazmatRemoved) extras.push('hazmat removed')
+  const narration =
+    extras.length > 0
+      ? `Elevator shaft destroyed at ${formatCellCoords(shaftCell)} — ${extras.join('; ')}.`
+      : `Elevator door destroyed at ${formatCellCoords(shaftCell)} — shaft is permanently out of service.`
+
   if (recorder) {
     recorder.push(state, {
       phase: 'elevator_destroyed',
       title: 'Elevator Out',
-      narration:
-        ejectedNames.length > 0
-          ? `Elevator shaft destroyed at ${formatCellCoords(shaftCell)}! Returned ${ejectedNames.join(', ')} to the Fire Engine.`
-          : `Elevator door destroyed at ${formatCellCoords(shaftCell)} — shaft is permanently out of service.`,
+      narration,
       severity: 'danger',
       focusCells: [shaftCell],
-      secondaryCells: ejected,
+      secondaryCells: affectedCells,
       focusBoundaries: doorKey ? [doorKey] : undefined,
-      links: ejected.length > 0 ? [{ from: shaftCell, to: engineDest, kind: 'redirect' }] : undefined,
+      links: affectedCells.length > 0 ? [{ from: shaftCell, to: engineDest, kind: 'redirect' }] : undefined,
       soundCue: 'explosion',
     })
   }
+  return { narration }
 }
 
 const HIGHRISE_ENGINE_FALLBACK = 75
@@ -1675,7 +1771,7 @@ export function resolveExplosion(
   let wallsDamaged = 0
   let wallsDestroyed = 0
   let doorsBlown = 0
-  const pendingDestroyedElevators: Array<{ shaft: number; doorKey: string }> = []
+  const pendingDestroyedElevators: Array<{ shaft: number; doorKey: string; narration: string }> = []
 
   for (const { dr, dc } of CARDINAL_DIRS) {
     let curRow = startRow
@@ -1719,24 +1815,34 @@ export function resolveExplosion(
           }
         } else if (bnd.kind === 'door') {
           if (bnd.status === 0) {
+            const wasOpen = false
             bnd.status = 2
             doorsBlown++
             impactedBoundaries.push(bnd.key)
             if (bnd.isElevatorDoor) {
               const shaft = isElevatorCell(state.mapId, bnd.a) ? bnd.a : bnd.b
-              pendingDestroyedElevators.push({ shaft, doorKey: bnd.key })
-              destroyElevatorShaft(state, shaft, undefined, bnd.key)
+              const { narration } = destroyElevatorShaft(state, shaft, wasOpen, undefined, bnd.key)
+              pendingDestroyedElevators.push({ shaft, doorKey: bnd.key, narration })
+            }
+            if (state.hazards[nextCell] === 'smoke') {
+              state.hazards[nextCell] = 'fire'
+              newlyIgnited.push(nextCell)
+              links.push({ from: curCell, to: nextCell, kind: 'shockwave' })
+              if (ignitedOut && !ignitedOut.includes(nextCell)) {
+                ignitedOut.push(nextCell)
+              }
             }
             break
           }
           if (bnd.status === 1) {
+            const wasOpen = true
             bnd.status = 2
             doorsBlown++
             impactedBoundaries.push(bnd.key)
             if (bnd.isElevatorDoor) {
               const shaft = isElevatorCell(state.mapId, bnd.a) ? bnd.a : bnd.b
-              pendingDestroyedElevators.push({ shaft, doorKey: bnd.key })
-              destroyElevatorShaft(state, shaft, undefined, bnd.key)
+              const { narration } = destroyElevatorShaft(state, shaft, wasOpen, undefined, bnd.key)
+              pendingDestroyedElevators.push({ shaft, doorKey: bnd.key, narration })
             }
           }
         }
@@ -1782,7 +1888,7 @@ export function resolveExplosion(
       recorder.push(state, {
         phase: 'elevator_destroyed',
         title: 'Elevator Out',
-        narration: `Elevator shaft at ${formatCellCoords(el.shaft)} destroyed — permanently out of service.`,
+        narration: el.narration,
         severity: 'danger',
         focusCells: [el.shaft],
         focusBoundaries: [el.doorKey],
@@ -2705,7 +2811,15 @@ export function applyGameAction(
         for (const p of state.players) {
           if (p.location === shaft) {
             p.inLobby = nowLobby
-            // Instant rescue when closing elevator door to descend to Lobby with a Victim
+            // Instant rescue/removal when closing elevator door to descend to Lobby
+            if (nowLobby && p.carriedHazmat) {
+              p.carriedHazmat = false
+              state.hazmatsRetrieved = (state.hazmatsRetrieved ?? 0) + 1
+              pushEvent(state, `${p.name} sent a hazmat barrel down to the Lobby (removed from game)!`, 'success', {
+                category: 'hazard',
+                actorName: p.name,
+              })
+            }
             if (nowLobby && p.carriedVictimId !== null) {
               const carried = state.victims.find((v) => v.id === p.carriedVictimId)
               if (carried) {
@@ -2736,6 +2850,33 @@ export function applyGameAction(
                 })
               }
             }
+          }
+        }
+        // Unattended revealed victims and floor hazmat barrels inside the cab also ride down to the Lobby
+        if (nowLobby) {
+          for (const v of state.victims) {
+            if (
+              v.location === shaft &&
+              v.status === 'revealed' &&
+              v.carriedBy === null &&
+              (v.ledBy ?? null) === null
+            ) {
+              v.status = 'saved'
+              v.carriedBy = null
+              v.ledBy = null
+              v.location = null
+              rescued = true
+              pushEvent(state, `A ${VICTIM_LABELS[v.kind].toLowerCase()} in the elevator was automatically rescued in the Lobby!`, 'success', {
+                category: 'rescue',
+              })
+            }
+          }
+          if (state.hazmatCells && state.hazmatCells.includes(shaft)) {
+            state.hazmatCells = state.hazmatCells.filter((c) => c !== shaft)
+            state.hazmatsRetrieved = (state.hazmatsRetrieved ?? 0) + 1
+            pushEvent(state, 'A hazmat barrel in the elevator descended to the Lobby and was removed from the game!', 'success', {
+              category: 'hazard',
+            })
           }
         }
         pushEvent(
@@ -3656,7 +3797,7 @@ export function applyGameAction(
           actorName: player.name,
         })
       }
-      if (player.inLobby && player.carriedVictimId !== null) {
+      if ((player.inLobby || isOutsideBuilding(action.location)) && player.carriedVictimId !== null) {
         const carried = state.victims.find((v) => v.id === player.carriedVictimId)
         if (carried) {
           carried.status = 'saved'
@@ -3665,7 +3806,22 @@ export function applyGameAction(
           carried.location = null
           player.carriedVictimId = null
           rescued = true
-          pushEvent(state, `${player.name} rescued a ${VICTIM_LABELS[carried.kind].toLowerCase()} in the Lobby!`, 'success', {
+          pushEvent(state, `${player.name} rescued a ${VICTIM_LABELS[carried.kind].toLowerCase()} via the Lobby!`, 'success', {
+            category: 'rescue',
+            actorName: player.name,
+          })
+        }
+      }
+      if ((player.inLobby || isOutsideBuilding(action.location)) && (player.ledVictimId ?? null) !== null) {
+        const led = state.victims.find((v) => v.id === player.ledVictimId)
+        if (led) {
+          led.status = 'saved'
+          led.carriedBy = null
+          led.ledBy = null
+          led.location = null
+          player.ledVictimId = null
+          rescued = true
+          pushEvent(state, `${player.name} led a treated ${VICTIM_LABELS[led.kind].toLowerCase()} to safety via the Lobby!`, 'success', {
             category: 'rescue',
             actorName: player.name,
           })

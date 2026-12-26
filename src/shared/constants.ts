@@ -88,19 +88,19 @@ export interface FireEngineSpotConfig {
   rotationDeg: number
 }
 
-/** Exact 4-stop circular track matching Flash Point: Fire Rescue spec (0 <-> 1 <-> 2 <-> 3 <-> 0). */
+/** Exact 4-stop circular track matching the Ranch House & Beach House board photo (0 <-> 1 <-> 2 <-> 3 <-> 0). */
 export const AMBULANCE_SPOTS: readonly AmbulanceSpotConfig[] = [
-  { id: 'amb_top', edge: 'TOP', label: 'Top Center', shortLabel: 'Top', cells: [4, 5], orientation: 'horizontal', rotationDeg: 0 },
-  { id: 'amb_right', edge: 'RIGHT', label: 'Right Center', shortLabel: 'Right', cells: [39, 49], orientation: 'vertical', rotationDeg: 90 },
-  { id: 'amb_bottom', edge: 'BOTTOM', label: 'Bottom Center', shortLabel: 'Bottom', cells: [74, 75], orientation: 'horizontal', rotationDeg: 180 },
-  { id: 'amb_left', edge: 'LEFT', label: 'Left Center', shortLabel: 'Left', cells: [30, 40], orientation: 'vertical', rotationDeg: 270 },
+  { id: 'amb_top', edge: 'TOP', label: 'Top', shortLabel: 'Top', cells: [5, 6], orientation: 'horizontal', rotationDeg: 0 },
+  { id: 'amb_right', edge: 'RIGHT', label: 'Right', shortLabel: 'Right', cells: [39, 49], orientation: 'vertical', rotationDeg: 90 },
+  { id: 'amb_bottom', edge: 'BOTTOM', label: 'Bottom', shortLabel: 'Bottom', cells: [73, 74], orientation: 'horizontal', rotationDeg: 180 },
+  { id: 'amb_left', edge: 'LEFT', label: 'Left', shortLabel: 'Left', cells: [30, 40], orientation: 'vertical', rotationDeg: 270 },
 ] as const
 
 export const FIRE_ENGINE_SPOTS: readonly FireEngineSpotConfig[] = [
-  { id: 'eng_tl', edge: 'TOP', quadrant: 0, label: 'Top-Left', shortLabel: 'Top-Left', quadrantLabel: 'Q0 · Top-Left', cells: [2, 3], orientation: 'horizontal', rotationDeg: 0 },
-  { id: 'eng_tr', edge: 'RIGHT', quadrant: 1, label: 'Top-Right', shortLabel: 'Top-Right', quadrantLabel: 'Q1 · Top-Right', cells: [19, 29], orientation: 'vertical', rotationDeg: 90 },
-  { id: 'eng_br', edge: 'BOTTOM', quadrant: 2, label: 'Bottom-Right', shortLabel: 'Bottom-Right', quadrantLabel: 'Q2 · Bottom-Right', cells: [76, 77], orientation: 'horizontal', rotationDeg: 180 },
-  { id: 'eng_bl', edge: 'LEFT', quadrant: 3, label: 'Bottom-Left', shortLabel: 'Bottom-Left', quadrantLabel: 'Q3 · Bottom-Left', cells: [50, 60], orientation: 'vertical', rotationDeg: 270 },
+  { id: 'eng_tl', edge: 'LEFT', quadrant: 0, label: 'Left Upper', shortLabel: 'Left Upper', quadrantLabel: 'Q0 · Top-Left', cells: [10, 20], orientation: 'vertical', rotationDeg: 270 },
+  { id: 'eng_tr', edge: 'TOP', quadrant: 1, label: 'Top Right', shortLabel: 'Top Right', quadrantLabel: 'Q1 · Top-Right', cells: [7, 8], orientation: 'horizontal', rotationDeg: 0 },
+  { id: 'eng_br', edge: 'RIGHT', quadrant: 2, label: 'Right Lower', shortLabel: 'Right Lower', quadrantLabel: 'Q2 · Bottom-Right', cells: [59, 69], orientation: 'vertical', rotationDeg: 90 },
+  { id: 'eng_bl', edge: 'BOTTOM', quadrant: 3, label: 'Bottom Left', shortLabel: 'Bottom Left', quadrantLabel: 'Q3 · Bottom-Left', cells: [71, 72], orientation: 'horizontal', rotationDeg: 180 },
 ] as const
 
 export const ALLOWED_ENGINE_SPOTS = new Set<string>(FIRE_ENGINE_SPOTS.map((s) => s.id))
@@ -728,22 +728,22 @@ export const HIGHRISE_LAYOUT: MapLayoutConfig = {
   southWalls: [
     1, 2, 3, 4, 5, 6, 7, 8,
     61, 62, 63, 64, 65, 66, 67, 68,
-    31, 32, 33, 36, 37, 38,
+    31, 32, 33, 37, 38,
     44, 46,
   ],
   eastWalls: [
     10, 20, 30, 40, 50, 60,
     18, 28, 38, 48, 58, 68,
     23, 33, 53, 63,
-    26, 36, 46, 66,
+    26, 36, 56, 66,
   ],
-  southLightWalls: [11, 21, 41, 51, 52],
-  eastLightWalls: [11, 21, 31, 41, 51, 61, 62],
+  southLightWalls: [11, 21, 41, 51, 52, 53],
+  eastLightWalls: [11, 21, 31, 41, 51, 62],
   southReinforcedWalls: [15, 25, 35],
   eastReinforcedWalls: [24, 34],
   eastElevatorDoors: [25, 35],
   southClosedDoors: [14, 34, 45],
-  eastClosedDoors: [13, 43, 16, 56],
+  eastClosedDoors: [13, 43, 16, 46],
   southOpenDoors: [],
   eastOpenDoors: [],
 }

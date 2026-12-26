@@ -1,6 +1,18 @@
 import { useState } from 'react'
 import { BOARD_COLS, BOARD_ROWS } from '@/shared/constants'
 import type { MapId } from '@/shared/types'
+import brownstoneNKitchenImg from '@/assets/images/brownstone_n_kitchen_1798157322868.jpg'
+import brownstoneSKitchenImg from '@/assets/images/brownstone_s_kitchen_1798157324723.jpg'
+import brownstoneBathroomImg from '@/assets/images/brownstone_bathroom_1798157324993.jpg'
+import brownstoneHallwayImg from '@/assets/images/brownstone_hallway_1798157325928.jpg'
+import brownstoneNBedroomImg from '@/assets/images/brownstone_n_bedroom_1798157327634.jpg'
+import brownstoneSBedroomImg from '@/assets/images/brownstone_s_bedroom_1798157327727.jpg'
+import highriseNwOfficeImg from '@/assets/images/highrise_nw_office_1798217585242.jpg'
+import highriseSwLoungeImg from '@/assets/images/highrise_sw_lounge_1798217586071.jpg'
+import highriseNCubiclesImg from '@/assets/images/highrise_n_cubicles_1798217586519.jpg'
+import highriseSCubiclesImg from '@/assets/images/highrise_s_cubicles_1798217587412.jpg'
+import highriseExecOfficeImg from '@/assets/images/highrise_exec_office_1798217586553.jpg'
+import highriseElevatorsImg from '@/assets/images/highrise_elevators_1798217586880.jpg'
 
 export interface RoomZone {
   id: string
@@ -10,6 +22,9 @@ export interface RoomZone {
   rowSpan: number
   colSpan: number
   src?: string
+  flipX?: boolean
+  flipY?: boolean
+  imgClassName?: string
   fallbackStyle:
     | 'wood-honey'
     | 'wood-oak'
@@ -26,6 +41,8 @@ export interface RoomZone {
     | 'carpet-indigo'
     | 'carpet-sage'
     | 'carpet-exec'
+    | 'carpet-lobby-red'
+    | 'tile-restroom-check'
     | 'elevator-shaft'
 }
 
@@ -57,27 +74,27 @@ export const BEACH_ROOM_ZONES: readonly RoomZone[] = [
 ] as const
 
 export const BROWNSTONE_ROOM_ZONES: readonly RoomZone[] = [
-  { id: 'n-kitchen', label: 'North Kitchen & Dining', row: 1, col: 1, rowSpan: 3, colSpan: 3, fallbackStyle: 'wood-mahogany' },
-  { id: 'n-bath', label: 'North Bathroom', row: 1, col: 4, rowSpan: 2, colSpan: 2, fallbackStyle: 'tile-coastal-blue' },
-  { id: 'n-hall', label: 'North Hallway', row: 3, col: 4, rowSpan: 1, colSpan: 2, fallbackStyle: 'wood-honey' },
-  { id: 'n-bed', label: 'North Bedroom', row: 1, col: 6, rowSpan: 3, colSpan: 3, fallbackStyle: 'wood-oak' },
-  { id: 's-kitchen', label: 'South Kitchen & Dining', row: 4, col: 1, rowSpan: 3, colSpan: 3, fallbackStyle: 'tile-terracotta' },
-  { id: 's-hall', label: 'South Hallway', row: 4, col: 4, rowSpan: 1, colSpan: 2, fallbackStyle: 'wood-honey' },
-  { id: 's-bath', label: 'South Bathroom', row: 5, col: 4, rowSpan: 2, colSpan: 2, fallbackStyle: 'tile-blue' },
-  { id: 's-bed', label: 'South Bedroom', row: 4, col: 6, rowSpan: 3, colSpan: 3, fallbackStyle: 'wood-walnut' },
+  { id: 'n-kitchen', label: 'North Kitchen & Dining', row: 1, col: 1, rowSpan: 3, colSpan: 3, src: brownstoneNKitchenImg, fallbackStyle: 'wood-mahogany' },
+  { id: 'n-bath', label: 'North Bathroom', row: 1, col: 4, rowSpan: 2, colSpan: 2, src: brownstoneBathroomImg, fallbackStyle: 'tile-coastal-blue' },
+  { id: 'n-hall', label: 'North Hallway', row: 3, col: 4, rowSpan: 1, colSpan: 2, src: brownstoneHallwayImg, fallbackStyle: 'wood-honey' },
+  { id: 'n-bed', label: 'North Bedroom', row: 1, col: 6, rowSpan: 3, colSpan: 3, src: brownstoneNBedroomImg, fallbackStyle: 'wood-oak' },
+  { id: 's-kitchen', label: 'South Kitchen & Dining', row: 4, col: 1, rowSpan: 3, colSpan: 3, src: brownstoneSKitchenImg, imgClassName: 'scale-[1.09]', fallbackStyle: 'tile-terracotta' },
+  { id: 's-hall', label: 'South Hallway', row: 4, col: 4, rowSpan: 1, colSpan: 2, src: brownstoneHallwayImg, flipX: true, fallbackStyle: 'wood-honey' },
+  { id: 's-bath', label: 'South Bathroom', row: 5, col: 4, rowSpan: 2, colSpan: 2, src: brownstoneBathroomImg, flipY: true, fallbackStyle: 'tile-blue' },
+  { id: 's-bed', label: 'South Bedroom', row: 4, col: 6, rowSpan: 3, colSpan: 3, src: brownstoneSBedroomImg, imgClassName: 'brightness-[1.18] scale-[1.04]', fallbackStyle: 'wood-walnut' },
 ] as const
 
 export const HIGHRISE_ROOM_ZONES: readonly RoomZone[] = [
-  { id: 'n-offices', label: 'North Offices', row: 1, col: 1, rowSpan: 3, colSpan: 3, fallbackStyle: 'carpet-slate' },
-  { id: 'n-restroom', label: 'North Restroom', row: 2, col: 4, rowSpan: 2, colSpan: 1, fallbackStyle: 'tile-stone' },
-  { id: 'n-lobby-top', label: 'North Lobby Hall', row: 1, col: 4, rowSpan: 1, colSpan: 3, fallbackStyle: 'tile-checker-cream' },
-  { id: 'n-lobby-side', label: 'Elevator Lobby', row: 2, col: 6, rowSpan: 2, colSpan: 1, fallbackStyle: 'tile-checker-cream' },
-  { id: 'elevators', label: 'Elevator Shaft', row: 2, col: 5, rowSpan: 2, colSpan: 1, fallbackStyle: 'elevator-shaft' },
-  { id: 'n-cubicles', label: 'North East Cubicles', row: 1, col: 7, rowSpan: 3, colSpan: 2, fallbackStyle: 'carpet-indigo' },
-  { id: 's-lounge', label: 'South Offices & Lounge', row: 4, col: 1, rowSpan: 3, colSpan: 3, fallbackStyle: 'carpet-sage' },
-  { id: 's-hall', label: 'South Hallway', row: 4, col: 4, rowSpan: 1, colSpan: 3, fallbackStyle: 'tile-checker-cream' },
-  { id: 'exec-office', label: 'Executive Office', row: 5, col: 4, rowSpan: 2, colSpan: 3, fallbackStyle: 'carpet-exec' },
-  { id: 's-cubicles', label: 'South East Cubicles', row: 4, col: 7, rowSpan: 3, colSpan: 2, fallbackStyle: 'carpet-slate' },
+  { id: 'n-offices', label: 'North Offices & Reception', row: 1, col: 1, rowSpan: 3, colSpan: 3, src: highriseNwOfficeImg, imgClassName: 'scale-[1.03]', fallbackStyle: 'wood-walnut' },
+  { id: 'n-restroom', label: 'North Restroom', row: 2, col: 4, rowSpan: 2, colSpan: 1, fallbackStyle: 'tile-restroom-check' },
+  { id: 'n-lobby-top', label: 'North Lobby Hall', row: 1, col: 4, rowSpan: 1, colSpan: 3, fallbackStyle: 'carpet-lobby-red' },
+  { id: 'n-lobby-side', label: 'Elevator Lobby', row: 2, col: 6, rowSpan: 2, colSpan: 1, fallbackStyle: 'carpet-lobby-red' },
+  { id: 'elevators', label: 'Elevator Shaft', row: 2, col: 5, rowSpan: 2, colSpan: 1, src: highriseElevatorsImg, imgClassName: 'scale-[1.02]', fallbackStyle: 'elevator-shaft' },
+  { id: 'n-cubicles', label: 'North East Cubicles', row: 1, col: 7, rowSpan: 3, colSpan: 2, src: highriseNCubiclesImg, fallbackStyle: 'carpet-slate' },
+  { id: 's-lounge', label: 'South Offices & Lounge', row: 4, col: 1, rowSpan: 3, colSpan: 3, src: highriseSwLoungeImg, imgClassName: 'scale-[1.03]', fallbackStyle: 'carpet-sage' },
+  { id: 's-hall', label: 'South Lobby Hall', row: 4, col: 4, rowSpan: 1, colSpan: 3, fallbackStyle: 'carpet-lobby-red' },
+  { id: 'exec-office', label: 'Executive Office', row: 5, col: 4, rowSpan: 2, colSpan: 3, src: highriseExecOfficeImg, fallbackStyle: 'wood-oak' },
+  { id: 's-cubicles', label: 'South East Cubicles', row: 4, col: 7, rowSpan: 3, colSpan: 2, src: highriseSCubiclesImg, fallbackStyle: 'carpet-slate' },
 ] as const
 
 export function getRoomZonesForMap(mapId: MapId = 'classic'): readonly RoomZone[] {
@@ -284,6 +301,51 @@ function FallbackTexture({ style }: { style: RoomZone['fallbackStyle'] }) {
               'repeating-linear-gradient(135deg, rgba(50,28,14,0.16) 0px, rgba(50,28,14,0.16) 2px, transparent 2px, transparent 14px)',
           }}
         />
+      )
+    case 'carpet-lobby-red':
+      return (
+        <div
+          className="h-full w-full"
+          style={{
+            backgroundColor: '#a8473c',
+            backgroundImage:
+              'radial-gradient(rgba(255,235,220,0.09) 1px, transparent 1px), radial-gradient(rgba(68,16,14,0.14) 1px, transparent 1px), repeating-linear-gradient(45deg, rgba(90,22,18,0.12) 0px, rgba(90,22,18,0.12) 2px, transparent 2px, transparent 10px)',
+            backgroundSize: '8px 8px, 12px 12px, 16px 16px',
+            backgroundPosition: '0 0, 4px 4px, 0 0',
+          }}
+        />
+      )
+    case 'tile-restroom-check':
+      return (
+        <div className="relative flex h-full w-full flex-col">
+          {[0, 1].map((idx) => (
+            <div
+              key={idx}
+              className={`relative flex-1 overflow-hidden ${idx === 0 ? 'border-b border-slate-500/75' : ''}`}
+              style={{
+                backgroundColor: '#e2e8f0',
+                backgroundImage:
+                  'conic-gradient(#334155 90deg, #e5e7eb 90deg 180deg, #334155 180deg 270deg, #e5e7eb 270deg)',
+                backgroundSize: '14px 14px',
+              }}
+            >
+              {/* Twin pedestal sinks along left wall */}
+              <div className="absolute inset-y-0 left-0 flex w-[30%] flex-col justify-evenly border-r border-slate-500/50 bg-slate-200/85 px-[3%]">
+                <div className="mx-auto h-[26%] w-[78%] rounded-full border border-slate-400 bg-white shadow-inner" />
+                <div className="mx-auto h-[26%] w-[78%] rounded-full border border-slate-400 bg-white shadow-inner" />
+              </div>
+              {/* Twin dark restroom stalls along right wall */}
+              <div className="absolute inset-y-0 right-0 flex w-[32%] flex-col border-l border-slate-700/85 bg-slate-400/55">
+                <div className="flex flex-1 items-center justify-center border-b border-slate-800/85">
+                  <div className="h-[48%] w-[56%] rounded-l-full border border-slate-500 bg-white/95" />
+                </div>
+                <div className="flex flex-1 items-center justify-center">
+                  <div className="h-[48%] w-[56%] rounded-l-full border border-slate-500 bg-white/95" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
       )
     case 'elevator-shaft':
       return (
@@ -547,81 +609,195 @@ function BeachExteriorLayer() {
   )
 }
 
-/** Brownstone urban duplex: brick alley on west, concrete sidewalk on east, neighboring roofs north & south. */
+/** Brownstone urban duplex: terracotta brick alley west, concrete sidewalk + grass verge east, cutaway neighboring units north & south. */
 function BrownstoneExteriorLayer() {
+  const rowPct = (1 / BOARD_ROWS) * 100
+  const colPct = (1 / BOARD_COLS) * 100
+
   return (
     <div
       className="pointer-events-none absolute inset-0 overflow-hidden"
       aria-hidden="true"
     >
-      {/* Base city asphalt / concrete */}
+      {/* Base urban concrete */}
       <div
         className="absolute inset-0"
         style={{
-          backgroundColor: '#475569',
+          backgroundColor: '#52525b',
           backgroundImage:
-            'linear-gradient(rgba(15,23,42,0.16) 1px, transparent 1px), linear-gradient(90deg, rgba(15,23,42,0.16) 1px, transparent 1px)',
+            'linear-gradient(rgba(15,23,42,0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(15,23,42,0.12) 1px, transparent 1px)',
           backgroundSize: '28px 28px',
         }}
       />
 
-      {/* West brick back alley (column 0) */}
+      {/* West warm terracotta brick back alley (column 0) */}
       <div
-        className="absolute inset-y-0 left-0 border-r-2 border-stone-800/70"
+        className="absolute inset-y-0 left-0 border-r-2 border-stone-900/75"
         style={{
-          width: `${(1 / BOARD_COLS) * 100}%`,
-          backgroundColor: '#7c4d3e',
+          width: `${colPct}%`,
+          backgroundColor: '#b98374',
           backgroundImage:
-            'repeating-linear-gradient(0deg, rgba(40,18,12,0.32) 0px, rgba(40,18,12,0.32) 1px, transparent 1px, transparent 10px), repeating-linear-gradient(90deg, rgba(255,220,200,0.08) 0px, rgba(255,220,200,0.08) 12px, transparent 12px, transparent 24px)',
+            'repeating-linear-gradient(0deg, rgba(64,34,26,0.34) 0px, rgba(64,34,26,0.34) 1px, transparent 1px, transparent 9px), repeating-linear-gradient(90deg, rgba(255,238,228,0.12) 0px, rgba(255,238,228,0.12) 11px, rgba(64,34,26,0.22) 11px, rgba(64,34,26,0.22) 12px, transparent 12px, transparent 22px)',
+        }}
+      />
+      {/* West curb shadow strip */}
+      <div
+        className="absolute inset-y-0"
+        style={{
+          left: `${colPct * 0.84}%`,
+          width: `${colPct * 0.16}%`,
+          background: 'linear-gradient(90deg, rgba(30,24,22,0), rgba(30,24,22,0.38))',
         }}
       />
 
-      {/* East front concrete sidewalk (column 9) */}
+      {/* East front concrete sidewalk (column 9) + narrow green grass verge along far right edge */}
       <div
-        className="absolute inset-y-0 right-0 border-l-2 border-stone-600/70"
+        className="absolute inset-y-0 right-0 border-l-2 border-stone-600/80"
         style={{
-          width: `${(1 / BOARD_COLS) * 100}%`,
-          backgroundColor: '#9ca3af',
+          width: `${colPct}%`,
+          backgroundColor: '#b4bcc6',
           backgroundImage:
-            'repeating-linear-gradient(180deg, rgba(55,65,81,0.32) 0px, rgba(55,65,81,0.32) 2px, transparent 2px, transparent 48px)',
+            'repeating-linear-gradient(180deg, rgba(51,65,85,0.32) 0px, rgba(51,65,85,0.32) 2px, transparent 2px, transparent 42px), linear-gradient(90deg, rgba(255,255,255,0.22) 0%, rgba(148,163,184,0.1) 70%, rgba(30,41,59,0.18) 100%)',
+        }}
+      />
+      <div
+        className="absolute inset-y-0 right-0 border-l border-emerald-900/50"
+        style={{
+          width: `${colPct * 0.18}%`,
+          backgroundColor: '#4f7a44',
+          backgroundImage:
+            'repeating-linear-gradient(145deg, rgba(20,55,20,0.28) 0px, rgba(20,55,20,0.28) 4px, rgba(110,165,88,0.22) 4px, rgba(110,165,88,0.22) 8px)',
         }}
       />
 
-      {/* Neighboring apartment buildings north (row 0, cols 1-8) and south (row 7, cols 1-8) */}
+      {/* Front stoop walkway pads on East side (doors 28 & 58) */}
       <div
-        className="absolute border-b-4 border-slate-950"
+        className="absolute border-y border-stone-500/70 bg-stone-300/75 shadow-inner"
+        style={{ left: '89.9%', top: '26%', width: '6.8%', height: '10.6%' }}
+      />
+      <div
+        className="absolute border-y border-stone-500/70 bg-stone-300/75 shadow-inner"
+        style={{ left: '89.9%', top: '63.5%', width: '6.8%', height: '10.6%' }}
+      />
+
+      {/* North neighboring unit digital cutaway (row 0, cols 1–8) */}
+      <div
+        className="absolute overflow-hidden border-b-[4px] border-stone-900"
         style={{
-          left: `${(1 / BOARD_COLS) * 100}%`,
+          left: `${colPct}%`,
           top: '0%',
-          width: `${(8 / BOARD_COLS) * 100}%`,
-          height: `${(1 / BOARD_ROWS) * 100}%`,
-          backgroundColor: '#334155',
-          backgroundImage:
-            'repeating-linear-gradient(-45deg, rgba(15,23,42,0.55) 0px, rgba(15,23,42,0.55) 8px, rgba(71,85,105,0.45) 8px, rgba(71,85,105,0.45) 16px)',
+          width: `${colPct * 8}%`,
+          height: `${rowPct}%`,
         }}
-      />
-      <div
-        className="absolute border-t-4 border-slate-950"
-        style={{
-          left: `${(1 / BOARD_COLS) * 100}%`,
-          bottom: '0%',
-          width: `${(8 / BOARD_COLS) * 100}%`,
-          height: `${(1 / BOARD_ROWS) * 100}%`,
-          backgroundColor: '#334155',
-          backgroundImage:
-            'repeating-linear-gradient(-45deg, rgba(15,23,42,0.55) 0px, rgba(15,23,42,0.55) 8px, rgba(71,85,105,0.45) 8px, rgba(71,85,105,0.45) 16px)',
-        }}
-      />
+      >
+        {/* Neighboring kitchen (cols 1–3) */}
+        <div
+          className="absolute inset-y-0 left-0 border-r border-stone-700/70"
+          style={{
+            width: `${(3 / 8) * 100}%`,
+            backgroundColor: '#9c8e82',
+            backgroundImage:
+              'linear-gradient(180deg, rgba(240,236,230,0.25) 0%, rgba(120,108,98,0.45) 100%), repeating-linear-gradient(90deg, rgba(40,32,26,0.12) 0px, rgba(40,32,26,0.12) 1px, transparent 1px, transparent 22px)',
+          }}
+        >
+          {/* Peeking stove / sink / fridge counter along bottom party wall */}
+          <div className="absolute inset-x-0 bottom-0 h-[36%] border-t border-stone-600/60 bg-stone-300/55" />
+          <div className="absolute bottom-[4%] left-[12%] h-[28%] w-[16%] rounded-[1px] border border-stone-800/60 bg-stone-700/65" />
+          <div className="absolute bottom-[6%] left-[44%] h-[24%] w-[18%] rounded-[2px] border border-stone-600/60 bg-slate-300/75" />
+          <div className="absolute bottom-[2%] right-[5%] h-[32%] w-[14%] rounded-[1px] border border-stone-500/60 bg-slate-100/75" />
+        </div>
+        {/* Neighboring bathroom (cols 4–5) */}
+        <div
+          className="absolute inset-y-0 border-r border-stone-700/70"
+          style={{
+            left: `${(3 / 8) * 100}%`,
+            width: `${(2 / 8) * 100}%`,
+            backgroundColor: '#9fb0be',
+            backgroundImage:
+              'linear-gradient(rgba(226,236,245,0.3) 1px, transparent 1px), linear-gradient(90deg, rgba(226,236,245,0.3) 1px, transparent 1px)',
+            backgroundSize: '12px 12px',
+          }}
+        >
+          <div className="absolute bottom-0 left-[6%] h-[68%] w-[36%] rounded-t-sm border border-stone-500/55 bg-slate-100/65" />
+          <div className="absolute bottom-[10%] right-[8%] h-[42%] w-[24%] rounded-[2px] border border-stone-600/55 bg-amber-900/45" />
+        </div>
+        {/* Neighboring bedroom (cols 6–8) */}
+        <div
+          className="absolute inset-y-0 right-0"
+          style={{
+            width: `${(3 / 8) * 100}%`,
+            backgroundColor: '#9f825e',
+            backgroundImage:
+              'repeating-linear-gradient(0deg, rgba(58,38,20,0.22) 0px, rgba(58,38,20,0.22) 1px, transparent 1px, transparent 10px)',
+          }}
+        >
+          {/* Peeking bed foot & nightstands */}
+          <div className="absolute inset-x-[34%] top-0 h-[72%] border-x border-b border-stone-700/55 bg-rose-900/50" />
+          <div className="absolute inset-x-[34%] top-0 h-[44%] bg-stone-200/55" />
+          <div className="absolute left-[22%] top-[10%] h-[32%] w-[9%] rounded-[1px] border border-stone-700/50 bg-stone-300/60" />
+          <div className="absolute right-[22%] top-[10%] h-[32%] w-[9%] rounded-[1px] border border-stone-700/50 bg-stone-300/60" />
+        </div>
+        {/* Desaturated architectural veil so active interior rooms clearly pop */}
+        <div className="absolute inset-0 bg-slate-900/38 backdrop-saturate-[0.65]" />
+      </div>
 
-      {/* Front stoop walkway markers on East side */}
+      {/* South neighboring unit digital cutaway (row 7, cols 1–8) */}
       <div
-        className="absolute border-y border-stone-500/70 bg-stone-400/80"
-        style={{ left: '89.8%', top: '26%', width: '6.5%', height: '10.5%' }}
-      />
-      <div
-        className="absolute border-y border-stone-500/70 bg-stone-400/80"
-        style={{ left: '89.8%', top: '51%', width: '6.5%', height: '10.5%' }}
-      />
+        className="absolute overflow-hidden border-t-[4px] border-stone-900"
+        style={{
+          left: `${colPct}%`,
+          bottom: '0%',
+          width: `${colPct * 8}%`,
+          height: `${rowPct}%`,
+        }}
+      >
+        {/* Neighboring kitchen (cols 1–3) */}
+        <div
+          className="absolute inset-y-0 left-0 border-r border-stone-700/70"
+          style={{
+            width: `${(3 / 8) * 100}%`,
+            backgroundColor: '#9c8e82',
+            backgroundImage:
+              'linear-gradient(0deg, rgba(240,236,230,0.25) 0%, rgba(120,108,98,0.45) 100%), repeating-linear-gradient(90deg, rgba(40,32,26,0.12) 0px, rgba(40,32,26,0.12) 1px, transparent 1px, transparent 22px)',
+          }}
+        >
+          <div className="absolute inset-x-0 top-0 h-[36%] border-b border-stone-600/60 bg-stone-300/55" />
+          <div className="absolute left-[12%] top-[4%] h-[28%] w-[16%] rounded-[1px] border border-stone-800/60 bg-stone-700/65" />
+          <div className="absolute left-[44%] top-[6%] h-[24%] w-[18%] rounded-[2px] border border-stone-600/60 bg-slate-300/75" />
+          <div className="absolute right-[5%] top-[2%] h-[32%] w-[14%] rounded-[1px] border border-stone-500/60 bg-slate-100/75" />
+        </div>
+        {/* Neighboring bathroom (cols 4–5) */}
+        <div
+          className="absolute inset-y-0 border-r border-stone-700/70"
+          style={{
+            left: `${(3 / 8) * 100}%`,
+            width: `${(2 / 8) * 100}%`,
+            backgroundColor: '#9fb0be',
+            backgroundImage:
+              'linear-gradient(rgba(226,236,245,0.3) 1px, transparent 1px), linear-gradient(90deg, rgba(226,236,245,0.3) 1px, transparent 1px)',
+            backgroundSize: '12px 12px',
+          }}
+        >
+          <div className="absolute left-[6%] top-0 h-[68%] w-[36%] rounded-b-sm border border-stone-500/55 bg-slate-100/65" />
+          <div className="absolute right-[8%] top-[10%] h-[42%] w-[24%] rounded-[2px] border border-stone-600/55 bg-amber-900/45" />
+        </div>
+        {/* Neighboring bedroom (cols 6–8) */}
+        <div
+          className="absolute inset-y-0 right-0"
+          style={{
+            width: `${(3 / 8) * 100}%`,
+            backgroundColor: '#846950',
+            backgroundImage:
+              'repeating-linear-gradient(0deg, rgba(44,28,16,0.26) 0px, rgba(44,28,16,0.26) 1px, transparent 1px, transparent 10px)',
+          }}
+        >
+          <div className="absolute inset-x-[34%] bottom-0 h-[72%] border-x border-t border-stone-700/55 bg-rose-900/50" />
+          <div className="absolute inset-x-[34%] bottom-0 h-[44%] bg-stone-200/55" />
+          <div className="absolute bottom-[10%] left-[22%] h-[32%] w-[9%] rounded-[1px] border border-stone-700/50 bg-stone-300/60" />
+          <div className="absolute bottom-[10%] right-[22%] h-[32%] w-[9%] rounded-[1px] border border-stone-700/50 bg-stone-300/60" />
+        </div>
+        <div className="absolute inset-0 bg-slate-900/38 backdrop-saturate-[0.65]" />
+      </div>
 
       {/* Subtle shadow cast around duplex footprint */}
       <div
@@ -632,43 +808,85 @@ function BrownstoneExteriorLayer() {
   )
 }
 
-/** High Rise office floor: exterior rooftop setback ledge & surrounding dark urban skyline drop-off. */
+/** High Rise office tower: dark urban asphalt streets, yellow lane dividers, corner crosswalks & concrete sidewalk curb. */
 function HighRiseExteriorLayer() {
+  const stripeBgH =
+    'repeating-linear-gradient(90deg, rgba(226,232,240,0.68) 0px, rgba(226,232,240,0.68) 5px, transparent 5px, transparent 9px)'
+  const stripeBgV =
+    'repeating-linear-gradient(180deg, rgba(226,232,240,0.68) 0px, rgba(226,232,240,0.68) 5px, transparent 5px, transparent 9px)'
+  const yellowDashH =
+    'repeating-linear-gradient(90deg, rgba(217,183,56,0.78) 0px, rgba(217,183,56,0.78) 18px, transparent 18px, transparent 30px)'
+  const yellowDashV =
+    'repeating-linear-gradient(180deg, rgba(217,183,56,0.78) 0px, rgba(217,183,56,0.78) 18px, transparent 18px, transparent 30px)'
+
   return (
     <div
       className="pointer-events-none absolute inset-0 overflow-hidden"
       aria-hidden="true"
     >
-      {/* Surrounding deep urban street canyon */}
+      {/* Surrounding weathered urban asphalt roadway */}
       <div
         className="absolute inset-0"
         style={{
-          backgroundColor: '#1e293b',
+          backgroundColor: '#3f434a',
           backgroundImage:
-            'linear-gradient(rgba(148,163,184,0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,0.12) 1px, transparent 1px)',
-          backgroundSize: '36px 36px',
+            'radial-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), radial-gradient(rgba(0,0,0,0.14) 1px, transparent 1px)',
+          backgroundSize: '14px 14px, 18px 18px',
+          backgroundPosition: '0 0, 7px 9px',
         }}
       />
 
-      {/* Outer concrete parapet / aerial ladder perimeter */}
+      {/* Double-dashed yellow roadway centerlines along all 4 perimeter streets */}
       <div
-        className="absolute rounded-[2px] border border-slate-400/35"
+        className="absolute h-[2px]"
+        style={{ left: '10%', right: '10%', top: '5.9%', backgroundImage: yellowDashH }}
+      />
+      <div
+        className="absolute h-[2px]"
+        style={{ left: '10%', right: '10%', bottom: '5.9%', backgroundImage: yellowDashH }}
+      />
+      <div
+        className="absolute w-[2px]"
+        style={{ top: '12.5%', bottom: '12.5%', left: '4.9%', backgroundImage: yellowDashV }}
+      />
+      <div
+        className="absolute w-[2px]"
+        style={{ top: '12.5%', bottom: '12.5%', right: '4.9%', backgroundImage: yellowDashV }}
+      />
+
+      {/* Corner zebra crosswalks framing the city block intersection */}
+      {/* Top-left crosswalks */}
+      <div className="absolute" style={{ left: '10.6%', top: '1.2%', width: '3.2%', height: '9.8%', backgroundImage: stripeBgV }} />
+      <div className="absolute" style={{ left: '1.0%', top: '13.4%', width: '7.8%', height: '4.0%', backgroundImage: stripeBgH }} />
+      {/* Top-right crosswalks */}
+      <div className="absolute" style={{ right: '10.6%', top: '1.2%', width: '3.2%', height: '9.8%', backgroundImage: stripeBgV }} />
+      <div className="absolute" style={{ right: '1.0%', top: '13.4%', width: '7.8%', height: '4.0%', backgroundImage: stripeBgH }} />
+      {/* Bottom-left crosswalks */}
+      <div className="absolute" style={{ left: '10.6%', bottom: '1.2%', width: '3.2%', height: '9.8%', backgroundImage: stripeBgV }} />
+      <div className="absolute" style={{ left: '1.0%', bottom: '13.4%', width: '7.8%', height: '4.0%', backgroundImage: stripeBgH }} />
+      {/* Bottom-right crosswalks */}
+      <div className="absolute" style={{ right: '10.6%', bottom: '1.2%', width: '3.2%', height: '9.8%', backgroundImage: stripeBgV }} />
+      <div className="absolute" style={{ right: '1.0%', bottom: '13.4%', width: '7.8%', height: '4.0%', backgroundImage: stripeBgH }} />
+
+      {/* Outer concrete curb & sidewalk apron hugging the tower footprint */}
+      <div
+        className="absolute rounded-[2px] border border-stone-500/75 shadow-sm"
         style={{
-          left: '7.5%',
-          top: '9.5%',
-          width: '85%',
-          height: '81%',
-          backgroundColor: '#334155',
+          left: '7.8%',
+          top: '9.8%',
+          width: '84.4%',
+          height: '80.4%',
+          backgroundColor: '#a3a29c',
           backgroundImage:
-            'linear-gradient(rgba(15,23,42,0.22) 1px, transparent 1px), linear-gradient(90deg, rgba(15,23,42,0.22) 1px, transparent 1px)',
-          backgroundSize: '20px 20px',
+            'linear-gradient(rgba(51,65,85,0.22) 1px, transparent 1px), linear-gradient(90deg, rgba(51,65,85,0.22) 1px, transparent 1px)',
+          backgroundSize: '26px 26px',
         }}
       />
 
-      {/* Dramatic building height shadow */}
+      {/* Crisp tower drop shadow onto the sidewalk apron */}
       <div
-        className="absolute bg-slate-950/55"
-        style={{ left: '9.8%', top: '12.3%', width: '81.2%', height: '76.2%' }}
+        className="absolute bg-slate-950/42"
+        style={{ left: '9.8%', top: '12.3%', width: '80.8%', height: '75.8%' }}
       />
     </div>
   )
@@ -676,6 +894,10 @@ function HighRiseExteriorLayer() {
 
 function RoomTile({ zone }: { zone: RoomZone }) {
   const [failed, setFailed] = useState(false)
+  const flipTransform =
+    zone.flipX || zone.flipY
+      ? `scale(${zone.flipX ? -1 : 1}, ${zone.flipY ? -1 : 1})`
+      : undefined
 
   return (
     <div style={zoneBoxStyle(zone)} className="pointer-events-none absolute overflow-hidden">
@@ -685,7 +907,8 @@ function RoomTile({ zone }: { zone: RoomZone }) {
           alt={zone.label}
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
-          className="h-full w-full object-cover"
+          style={flipTransform ? { transform: flipTransform } : undefined}
+          className={`h-full w-full object-cover ${zone.imgClassName ?? ''}`}
         />
       ) : (
         <FallbackTexture style={zone.fallbackStyle} />
