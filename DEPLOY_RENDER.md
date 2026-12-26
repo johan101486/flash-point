@@ -13,7 +13,7 @@ This app runs as a **single Node.js Web Service** serving the React frontend, Ex
 4. Render automatically reads `render.yaml` and configures:
    - **Service Type:** Web Service (`runtime: node`)
    - **Plan:** Free
-   - **Build Command:** `npm install --include=dev && npm run build`
+   - **Build Command:** `rm -f package-lock.json npm-shrinkwrap.json && rm -rf node_modules && npm install --include=dev --no-package-lock && npm run build`
    - **Start Command:** `npm start`
    - **Health Check Path:** `/api/health`
    - **Environment Variables:** `NODE_VERSION=22`, `NODE_ENV=production`
@@ -22,7 +22,7 @@ This app runs as a **single Node.js Web Service** serving the React frontend, Ex
 
 > **Manual Web Service alternative:** If you choose **New + → Web Service** instead of Blueprint, enter the exact same Build Command, Start Command, Health Check Path, and Environment Variables listed above, and select the **Free** instance type.
 
-> **Why `--include=dev` is required:** Vite, Tailwind CSS, and esbuild are in `devDependencies`. With `NODE_ENV=production` set, plain `npm install` skips them and breaks the build.
+> **Why `--include=dev` and removing `package-lock.json` are included:** Vite, Tailwind CSS, and esbuild live in `devDependencies`, so plain `npm install` skips them when `NODE_ENV=production`. Removing any leftover `package-lock.json` prevents old React 15/enzyme dependencies from the original repository from breaking dependency resolution.
 
 ## 3. Authorize Your Render Domain in Firebase (Required for Sign-In)
 Without this step, Google Sign-In popups will fail with `auth/unauthorized-domain`.
