@@ -32,7 +32,7 @@ service cloud.firestore {
     }
 
     function isValidMapId(val) {
-      return val is string && val in ['classic', 'beach', 'brownstone', 'highrise'];
+      return val is string && val in ['classic', 'beach', 'brownstone', 'highrise', 'villa', 'hotel'];
     }
 
     function isValidRuleset(val) {
@@ -137,7 +137,7 @@ service cloud.firestore {
           'turnActionTaken', 'startedOnEngineBay', 'commandApSpentOnCafs',
           'outcome', 'outcomeReason', 'eventLog', 'chatMessages',
           'lastExplosionCell', 'lastTurnEffects', 'scenarios',
-          'destroyedElevators', 'hazmatsRetrieved', 'clearedHotSpots',
+          'destroyedElevators', 'ladders', 'hazmatsRetrieved', 'clearedHotSpots',
           'updatedAt'
         ])
         && isValidRoomIdStr(room.id)
@@ -176,6 +176,7 @@ service cloud.firestore {
         && room.updatedAt is int
         && (!('scenarios' in room) || isValidBoundedStringList(room.scenarios, 12))
         && (!('destroyedElevators' in room) || isValidBoundedIntList(room.destroyedElevators, 12))
+        && (!('ladders' in room) || isValidBoundedIntList(room.ladders, 4))
         && (!('hazmatsRetrieved' in room) || (room.hazmatsRetrieved is int && room.hazmatsRetrieved >= 0 && room.hazmatsRetrieved <= 30))
         && (!('clearedHotSpots' in room) || (room.clearedHotSpots is int && room.clearedHotSpots >= 0 && room.clearedHotSpots <= 60));
     }

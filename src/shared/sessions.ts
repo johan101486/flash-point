@@ -93,6 +93,7 @@ export interface CompactRoomState {
   lastTurnEffects: TurnEffects
   scenarios: ScenarioId[]
   destroyedElevators: number[]
+  ladders?: number[]
   hazmatsRetrieved: number
   clearedHotSpots: number
   updatedAt: number
@@ -165,6 +166,7 @@ export function compactRoomForStorage(room: RoomState): CompactRoomState {
       bonusExtinguishAp: typeof p.bonusExtinguishAp === 'number' ? p.bonusExtinguishAp : 0,
       bonusCommandAp: typeof p.bonusCommandAp === 'number' ? p.bonusCommandAp : 0,
       carriedHazmat: Boolean(p.carriedHazmat),
+      carryingLadder: Boolean(p.carryingLadder),
       inLobby: Boolean(p.inLobby),
       knockedDown: Boolean(p.knockedDown),
       knockedDownTreated: Boolean(p.knockedDownTreated),
@@ -261,6 +263,7 @@ export function compactRoomForStorage(room: RoomState): CompactRoomState {
     lastTurnEffects,
     scenarios: sanitizeScenarios(room.scenarios).slice(0, 12),
     destroyedElevators: Array.isArray(room.destroyedElevators) ? room.destroyedElevators.slice(0, 12) : [],
+    ladders: Array.isArray(room.ladders) ? room.ladders.slice(0, 4) : [],
     hazmatsRetrieved: Math.max(0, Math.min(30, Math.round(room.hazmatsRetrieved ?? 0))),
     clearedHotSpots: Math.max(0, Math.min(60, Math.round(room.clearedHotSpots ?? 0))),
     updatedAt: typeof room.updatedAt === 'number' ? Math.round(room.updatedAt) : Date.now(),
@@ -285,6 +288,7 @@ export function hydrateRoomFromSnapshot(compact: CompactRoomState | RoomState): 
     hazmatCells: Array.isArray(compact.hazmatCells) ? compact.hazmatCells.slice() : [],
     scenarios: Array.isArray(compact.scenarios) ? compact.scenarios.slice() : [],
     destroyedElevators: Array.isArray(compact.destroyedElevators) ? compact.destroyedElevators.slice() : [],
+    ladders: Array.isArray(compact.ladders) ? compact.ladders.slice() : [],
     eventLog: Array.isArray(compact.eventLog) ? compact.eventLog.slice() : [],
     chatMessages: Array.isArray(compact.chatMessages) ? compact.chatMessages.slice() : [],
   }
@@ -342,6 +346,7 @@ export function sanitizeRestoredMultiplayerRoom(roomId: string, raw: unknown): R
         ? { wallType: b.wallType }
         : {}),
       ...(typeof b.isElevatorDoor === 'boolean' ? { isElevatorDoor: b.isElevatorDoor } : {}),
+      ...(typeof b.isWindow === 'boolean' ? { isWindow: b.isWindow } : {}),
     }
   }
 
@@ -364,7 +369,7 @@ export function sanitizeRestoredMultiplayerRoom(roomId: string, raw: unknown): R
       name: sanitizeText(p.name, MAX_NAME_LENGTH) || 'Firefighter',
       avatar: sanitizeAvatar(p.avatar),
       ...(isValidRole(p.role) ? { role: p.role } : {}),
-      location: typeof p.location === 'number' && Number.isInteger(p.location) && p.location >= -1 && p.location < 80 ? p.location : -1,
+      location: typeof p.location === 'number' && (p.location === -1 || isValidCell(p.location)) ? p.location : -1,
       ap: typeof p.ap === 'number' && Number.isInteger(p.ap) ? Math.max(0, Math.min(20, p.ap)) : 4,
       bonusMoveAp: typeof p.bonusMoveAp === 'number' ? Math.max(0, Math.min(10, Math.round(p.bonusMoveAp))) : 0,
       bonusExtinguishAp: typeof p.bonusExtinguishAp === 'number' ? Math.max(0, Math.min(10, Math.round(p.bonusExtinguishAp))) : 0,
@@ -372,6 +377,7 @@ export function sanitizeRestoredMultiplayerRoom(roomId: string, raw: unknown): R
       carriedVictimId: typeof p.carriedVictimId === 'number' && Number.isInteger(p.carriedVictimId) ? p.carriedVictimId : null,
       ledVictimId: typeof p.ledVictimId === 'number' && Number.isInteger(p.ledVictimId) ? p.ledVictimId : null,
       carriedHazmat: Boolean(p.carriedHazmat),
+      carryingLadder: Boolean(p.carryingLadder),
       inLobby: Boolean(p.inLobby),
       knockedDown: Boolean(p.knockedDown),
       knockedDownTreated: Boolean(p.knockedDownTreated),
@@ -440,8 +446,50 @@ export function sanitizeRestoredMultiplayerRoom(roomId: string, raw: unknown): R
     commandApSpentOnCafs: typeof obj.commandApSpentOnCafs === 'number' ? Math.max(0, Math.min(20, Math.round(obj.commandApSpentOnCafs))) : 0,
     outcome,
     outcomeReason: typeof obj.outcomeReason === 'string' ? sanitizeText(obj.outcomeReason, 240) : null,
-    eventLog: Array.isArray(obj.eventLog) ? (obj.eventLog.slice(-MAX_SAVED_EVENT_LOG) as EventEntry[]) : [],
-    chatMessages: Array.isArray(obj.chatMessages) ? (obj.chatMessages.slice(-MAX_SAVED_CHAT_MESSAGES) as ChatMessage[]) : [],
+    eventLog: Array.isArray(obj.eventLog)
+      ? obj.eventLog
+          .slice(-MAX_SAVED_EVENT_LOG)
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+          .map((evt, idx) => ({
+            id: sanitizeText(evt.id, 64) || `evt-${idx}`,
+            text: sanitizeText(evt.text, 240) || 'Action recorded.',
+            severity: (
+              evt.severity === 'success' || evt.severity === 'warning' || evt.severity === 'danger'
+                ? evt.severity
+                : 'info'
+            ) as EventEntry['severity'],
+            timestamp: typeof evt.timestamp === 'number' && Number.isFinite(evt.timestamp)
+              ? Math.round(evt.timestamp)
+              : Date.now(),
+            ...(typeof evt.turnNumber === 'number' && Number.isFinite(evt.turnNumber)
+              ? { turnNumber: Math.max(0, Math.min(9999, Math.round(evt.turnNumber))) }
+              : {}),
+            ...(evt.category === 'move' || evt.category === 'hazard' || evt.category === 'rescue' || evt.category === 'team'
+              ? { category: evt.category }
+              : {}),
+            ...(typeof evt.apCost === 'number' && Number.isFinite(evt.apCost)
+              ? { apCost: Math.max(0, Math.min(20, Math.round(evt.apCost))) }
+              : {}),
+            ...(typeof evt.actorName === 'string' && evt.actorName.trim()
+              ? { actorName: sanitizeText(evt.actorName, MAX_NAME_LENGTH) }
+              : {}),
+          }))
+      : [],
+    chatMessages: Array.isArray(obj.chatMessages)
+      ? obj.chatMessages
+          .slice(-MAX_SAVED_CHAT_MESSAGES)
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+          .map((msg, idx) => ({
+            id: sanitizeText(msg.id, 64) || `msg-${idx}`,
+            playerId: sanitizeText(msg.playerId, 64) || 'p',
+            senderName: sanitizeText(msg.senderName, MAX_NAME_LENGTH) || 'Firefighter',
+            avatar: sanitizeAvatar(msg.avatar),
+            text: sanitizeText(msg.text, MAX_CHAT_LENGTH) || ' ',
+            timestamp: typeof msg.timestamp === 'number' && Number.isFinite(msg.timestamp)
+              ? Math.round(msg.timestamp)
+              : Date.now(),
+          }))
+      : [],
     lastExplosionCell: typeof obj.lastExplosionCell === 'number' && isValidCell(obj.lastExplosionCell) ? obj.lastExplosionCell : null,
     lastTurnEffects:
       obj.lastTurnEffects && typeof obj.lastTurnEffects === 'object'
@@ -464,6 +512,7 @@ export function sanitizeRestoredMultiplayerRoom(roomId: string, raw: unknown): R
         : { smoke: [], ignited: [], flashover: [], explosion: null },
     scenarios: sanitizeScenarios(obj.scenarios),
     destroyedElevators: Array.isArray(obj.destroyedElevators) ? obj.destroyedElevators.filter(isValidCell).slice(0, 12) : [],
+    ladders: Array.isArray(obj.ladders) ? obj.ladders.filter(isValidCell).slice(0, 4) : [],
     hazmatsRetrieved: typeof obj.hazmatsRetrieved === 'number' ? Math.max(0, Math.min(30, Math.round(obj.hazmatsRetrieved))) : 0,
     clearedHotSpots: typeof obj.clearedHotSpots === 'number' ? Math.max(0, Math.min(60, Math.round(obj.clearedHotSpots))) : 0,
     updatedAt: Date.now(),

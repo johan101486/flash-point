@@ -8,6 +8,7 @@ import {
   ALLOWED_RULESETS,
   ALLOWED_SCENARIO_IDS,
   BOARD_SIZE,
+  TWO_STORY_SIZE,
   DEFAULT_AVATAR,
   DEFAULT_DIFFICULTY,
   DEFAULT_MAP_ID,
@@ -31,6 +32,7 @@ export const MAX_NAME_LENGTH = 28
 export const MAX_ROOM_NAME_LENGTH = 36
 export const MAX_CHAT_LENGTH = 280
 const ROOM_ID_PATTERN = /^[a-zA-Z0-9_-]{1,32}$/
+const SEAT_TOKEN_PATTERN = /^[a-zA-Z0-9_-]{16,64}$/
 const BOUNDARY_KEY_PATTERN = /^\d{1,2},\d{1,2}$/
 
 export function sanitizeText(value: unknown, maxLen: number): string {
@@ -79,7 +81,8 @@ export function sanitizeScenarios(value: unknown): ScenarioId[] {
 }
 
 export function isValidCell(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < BOARD_SIZE
+  const max = Math.max(BOARD_SIZE, TWO_STORY_SIZE)
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < max
 }
 
 export function isValidRoomId(value: unknown): value is string {
@@ -242,6 +245,15 @@ export function parseGameAction(raw: unknown): GameAction | null {
       if (!isValidCell(obj.location)) return null
       return { type: 'LADDER_MOVE', location: obj.location }
 
+    case 'PICKUP_LADDER':
+      return { type: 'PICKUP_LADDER' }
+
+    case 'ERECT_LADDER':
+      return { type: 'ERECT_LADDER' }
+
+    case 'COLLAPSE_LADDER':
+      return { type: 'COLLAPSE_LADDER' }
+
     case 'TREAT_PLAYER':
       if (typeof obj.targetPlayerId !== 'string' || !ROOM_ID_PATTERN.test(obj.targetPlayerId)) return null
       return { type: 'TREAT_PLAYER', targetPlayerId: obj.targetPlayerId }
@@ -249,8 +261,20 @@ export function parseGameAction(raw: unknown): GameAction | null {
     case 'UNDO_ACTION':
       return { type: 'UNDO_ACTION' }
 
-    case 'END_TURN':
+    case 'END_TURN': {
+      if (obj.expectedTurnNumber !== undefined) {
+        if (
+          typeof obj.expectedTurnNumber !== 'number' ||
+          !Number.isInteger(obj.expectedTurnNumber) ||
+          obj.expectedTurnNumber < 1 ||
+          obj.expectedTurnNumber > 9999
+        ) {
+          return null
+        }
+        return { type: 'END_TURN', expectedTurnNumber: obj.expectedTurnNumber }
+      }
       return { type: 'END_TURN' }
+    }
 
     default:
       return null
@@ -298,7 +322,17 @@ export function parseClientMessage(rawText: string): ClientMessage | null {
       const playerId = typeof msg.playerId === 'string' && ROOM_ID_PATTERN.test(msg.playerId)
         ? msg.playerId
         : undefined
-      return { type: 'room:join', roomId: msg.roomId, playerId, playerName, avatar: sanitizeAvatar(msg.avatar) }
+      const seatToken = typeof msg.seatToken === 'string' && SEAT_TOKEN_PATTERN.test(msg.seatToken)
+        ? msg.seatToken
+        : undefined
+      return {
+        type: 'room:join',
+        roomId: msg.roomId,
+        playerId,
+        ...(seatToken ? { seatToken } : {}),
+        playerName,
+        avatar: sanitizeAvatar(msg.avatar),
+      }
     }
 
     case 'room:updateProfile': {

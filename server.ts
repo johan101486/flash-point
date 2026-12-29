@@ -46,6 +46,23 @@ interface ClientSession {
 const rooms = new Map<string, RoomState>()
 const sessions = new Set<ClientSession>()
 const roomClients = new Map<string, Set<ClientSession>>()
+const roomSeatTokens = new Map<string, Map<string, string>>()
+const restoreRateByIp = new Map<string, { windowStart: number; count: number }>()
+const RESTORE_WINDOW_MS = 60_000
+const MAX_RESTORES_PER_WINDOW = 5
+
+function getOrIssueSeatToken(roomId: string, playerId: string): string {
+  let tokenMap = roomSeatTokens.get(roomId)
+  if (!tokenMap) {
+    tokenMap = new Map<string, string>()
+    roomSeatTokens.set(roomId, tokenMap)
+  }
+  const existing = tokenMap.get(playerId)
+  if (existing) return existing
+  const token = crypto.randomBytes(16).toString('hex')
+  tokenMap.set(playerId, token)
+  return token
+}
 
 function seedDefaultRooms(): void {
   const presets = [
@@ -145,18 +162,45 @@ function detachFromRoom(session: ClientSession): void {
   }
 }
 
-function attachToRoom(session: ClientSession, room: RoomState, requestedPlayerId: string | undefined, playerName: string, avatar: string): void {
+function attachToRoom(
+  session: ClientSession,
+  room: RoomState,
+  requestedPlayerId: string | undefined,
+  seatToken: string | undefined,
+  playerName: string,
+  avatar: string,
+): void {
   detachFromRoom(session)
 
-  let player = requestedPlayerId
-    ? room.players.find((p) => p.id === requestedPlayerId)
-    : undefined
+  const tokenMap = roomSeatTokens.get(room.id)
+  let player: Player | undefined
+  if (requestedPlayerId) {
+    const candidate = room.players.find((p) => p.id === requestedPlayerId)
+    if (candidate) {
+      const expectedToken = tokenMap?.get(candidate.id)
+      if (!expectedToken || (seatToken && seatToken === expectedToken)) {
+        player = candidate
+      } else {
+        sendJson(session.socket, {
+          type: 'room:error',
+          message: 'Unable to reclaim that firefighter seat. Rejoin with a new seat or restore your session.',
+        })
+        return
+      }
+    }
+  }
 
   if (!player && room.phase !== 'waiting' && playerName) {
     const lowerName = playerName.trim().toLowerCase()
-    player = room.players.find(
+    const candidate = room.players.find(
       (p) => !p.connected && p.name.trim().toLowerCase() === lowerName,
     )
+    if (candidate) {
+      const expectedToken = tokenMap?.get(candidate.id)
+      if (!expectedToken || (seatToken && seatToken === expectedToken)) {
+        player = candidate
+      }
+    }
   }
 
   if (player) {
@@ -208,10 +252,13 @@ function attachToRoom(session: ClientSession, room: RoomState, requestedPlayerId
   }
   members.add(session)
 
+  const issuedSeatToken = getOrIssueSeatToken(room.id, player.id)
+
   sendJson(session.socket, {
     type: 'room:joined',
     roomId: room.id,
     playerId: player.id,
+    seatToken: issuedSeatToken,
     state: room,
   })
   broadcastRoomState(room)
@@ -226,7 +273,13 @@ function pruneIdleRooms(): void {
     const activeMembers = roomClients.get(id)?.size ?? 0
     if (activeMembers === 0 && now - room.updatedAt > IDLE_ROOM_TTL_MS) {
       rooms.delete(id)
+      roomSeatTokens.delete(id)
       changed = true
+    }
+  }
+  for (const [ip, bucket] of restoreRateByIp.entries()) {
+    if (now - bucket.windowStart > RESTORE_WINDOW_MS * 2) {
+      restoreRateByIp.delete(ip)
     }
   }
   if (changed) broadcastLobby()
@@ -264,25 +317,20 @@ function handleClientMessage(session: ClientSession, msg: ClientMessage): void {
         msg.scenarios ?? [],
       )
       rooms.set(id, room)
-      attachToRoom(session, room, undefined, msg.playerName, msg.avatar)
+      attachToRoom(session, room, undefined, undefined, msg.playerName, msg.avatar)
       return
     }
 
     case 'room:join': {
-      let room = rooms.get(msg.roomId)
+      const room = rooms.get(msg.roomId)
       if (!room) {
-        if (!isValidRoomId(msg.roomId)) {
-          sendJson(session.socket, { type: 'room:error', message: 'Invalid room ID.' })
-          return
-        }
-        if (rooms.size >= MAX_ROOMS) {
-          sendJson(session.socket, { type: 'room:error', message: 'Room not found and server room limit reached.' })
-          return
-        }
-        room = createInitialRoomState(msg.roomId, `Room ${msg.roomId}`, 'multiplayer')
-        rooms.set(msg.roomId, room)
+        sendJson(session.socket, {
+          type: 'room:error',
+          message: 'Room not found. It may have expired or been cleared — create a new room from the lobby.',
+        })
+        return
       }
-      attachToRoom(session, room, msg.playerId, msg.playerName, msg.avatar)
+      attachToRoom(session, room, msg.playerId, msg.seatToken, msg.playerName, msg.avatar)
       return
     }
 
@@ -449,6 +497,18 @@ async function startServer(): Promise<void> {
   })
 
   app.post('/api/rooms/:roomId/restore', (req, res) => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown'
+    const now = Date.now()
+    const bucket = restoreRateByIp.get(ip)
+    if (!bucket || now - bucket.windowStart > RESTORE_WINDOW_MS) {
+      restoreRateByIp.set(ip, { windowStart: now, count: 1 })
+    } else {
+      bucket.count += 1
+      if (bucket.count > MAX_RESTORES_PER_WINDOW) {
+        res.status(429).json({ ok: false, error: 'Too many restore requests. Please wait a minute.' })
+        return
+      }
+    }
     const { roomId } = req.params
     if (!isValidRoomId(roomId)) {
       res.status(400).json({ ok: false, error: 'Invalid room ID.' })
@@ -471,6 +531,10 @@ async function startServer(): Promise<void> {
     rooms.set(roomId, restored)
     broadcastLobby()
     res.json({ ok: true, restored: true, alreadyExists: false, roomId })
+  })
+
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ ok: false, error: 'Not found' })
   })
 
   const isProd = process.env.NODE_ENV === 'production'

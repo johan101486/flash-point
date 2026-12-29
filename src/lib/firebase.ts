@@ -64,7 +64,16 @@ export function handleFirestoreError(
     operationType,
     path,
   }
-  console.error('Firestore Error: ', JSON.stringify(errInfo))
+  console.error(
+    'Firestore Error: ',
+    JSON.stringify({
+      error: errInfo.error,
+      operationType: errInfo.operationType,
+      path: errInfo.path,
+      signedIn: Boolean(auth.currentUser),
+      emailVerified: auth.currentUser?.emailVerified ?? false,
+    }),
+  )
   throw new Error(JSON.stringify(errInfo))
 }
 

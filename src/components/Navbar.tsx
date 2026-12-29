@@ -44,12 +44,12 @@ export default function Navbar() {
   }
 
   return (
-    <header className="sticky top-0 z-40 h-16 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
+    <header className="sticky top-0 z-40 h-16 border-b border-[#2A323D] bg-[#161B22]/96 backdrop-blur-md">
       <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-8 px-4 sm:px-6">
         <NavLink
           to="/"
           aria-label="Flash Point: Fire Rescue — Home"
-          className="group shrink-0 rounded focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-400"
+          className="group shrink-0 rounded focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#F59E0B]"
         >
           <BrandWordmark />
         </NavLink>
@@ -61,9 +61,9 @@ export default function Navbar() {
               to={item.to}
               end={item.end}
               className={({ isActive }) =>
-                `border-b-2 py-1 text-sm font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-400 ${
+                `border-b-2 py-1 text-sm font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#F59E0B] ${
                   isActive
-                    ? 'border-amber-400 text-slate-50'
+                    ? 'border-[#F59E0B] text-slate-50'
                     : 'border-transparent text-slate-400 hover:text-slate-100'
                 }`
               }
@@ -76,7 +76,7 @@ export default function Navbar() {
         <button
           type="button"
           onClick={handlePrimaryAction}
-          className="rounded-md bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap shrink-0"
+          className="rounded-md bg-[#F59E0B] px-4 py-2 font-display text-sm font-bold uppercase tracking-wider text-slate-950 transition-colors hover:bg-amber-400 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B] whitespace-nowrap shrink-0"
         >
           {inMultiplayerRoom ? 'Leave Room' : inSoloGame ? 'Lobby' : 'Play Solo'}
         </button>

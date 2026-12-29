@@ -28,6 +28,7 @@ function makeSoloSeat(
       bonusCommandAp: 0,
       carriedVictimId: null,
       carriedHazmat: false,
+      carryingLadder: false,
       connected: true,
     },
     ruleset,

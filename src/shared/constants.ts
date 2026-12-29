@@ -15,6 +15,108 @@ export const BOARD_ROWS = 8
 export const BOARD_COLS = 10
 export const BOARD_SIZE = BOARD_ROWS * BOARD_COLS
 
+/** 2nd Story two-floor board geometry: two 6x8 grids (Ground: 0..47, 2nd Floor: 48..95). */
+export const TWO_STORY_ROWS = 6
+export const TWO_STORY_COLS = 8
+export const TWO_STORY_FLOOR_SIZE = TWO_STORY_ROWS * TWO_STORY_COLS
+export const TWO_STORY_SIZE = TWO_STORY_FLOOR_SIZE * 2
+export const MAX_PORTABLE_LADDERS = 4
+
+export function isTwoStoryMap(mapId: MapId | undefined): boolean {
+  return mapId === 'villa' || mapId === 'hotel'
+}
+
+export function getBoardDims(mapId: MapId | undefined): {
+  rows: number
+  cols: number
+  floors: 1 | 2
+  floorSize: number
+  size: number
+} {
+  if (isTwoStoryMap(mapId)) {
+    return {
+      rows: TWO_STORY_ROWS,
+      cols: TWO_STORY_COLS,
+      floors: 2,
+      floorSize: TWO_STORY_FLOOR_SIZE,
+      size: TWO_STORY_SIZE,
+    }
+  }
+  return {
+    rows: BOARD_ROWS,
+    cols: BOARD_COLS,
+    floors: 1,
+    floorSize: BOARD_SIZE,
+    size: BOARD_SIZE,
+  }
+}
+
+export function getCellFloor(mapId: MapId | undefined, cell: number): 0 | 1 {
+  if (!isTwoStoryMap(mapId)) return 0
+  return cell >= TWO_STORY_FLOOR_SIZE ? 1 : 0
+}
+
+export function toFloorRowCol(
+  mapId: MapId | undefined,
+  cell: number,
+): { floor: 0 | 1; row: number; col: number } {
+  if (isTwoStoryMap(mapId)) {
+    const floor: 0 | 1 = cell >= TWO_STORY_FLOOR_SIZE ? 1 : 0
+    const local = cell - floor * TWO_STORY_FLOOR_SIZE
+    return {
+      floor,
+      row: Math.floor(local / TWO_STORY_COLS),
+      col: local % TWO_STORY_COLS,
+    }
+  }
+  return {
+    floor: 0,
+    row: Math.floor(cell / BOARD_COLS),
+    col: cell % BOARD_COLS,
+  }
+}
+
+export function fromFloorRowCol(
+  mapId: MapId | undefined,
+  floor: 0 | 1,
+  row: number,
+  col: number,
+): number | null {
+  if (isTwoStoryMap(mapId)) {
+    if (floor !== 0 && floor !== 1) return null
+    if (row < 0 || row >= TWO_STORY_ROWS || col < 0 || col >= TWO_STORY_COLS) return null
+    return floor * TWO_STORY_FLOOR_SIZE + row * TWO_STORY_COLS + col
+  }
+  if (floor !== 0 || row < 0 || row >= BOARD_ROWS || col < 0 || col >= BOARD_COLS) return null
+  return row * BOARD_COLS + col
+}
+
+export function getTwoStoryStaircasePairs(mapId: MapId | undefined): readonly (readonly [number, number])[] {
+  if (mapId === 'villa') return [[18, 65]] // A1 (row 2, col 2) <-> A2 (row 6, col 1)
+  if (mapId === 'hotel') return [[37, 84]] // B1 (row 4, col 5) <-> B2 (row 8, col 4)
+  return []
+}
+
+export function getStaircasePair(mapId: MapId | undefined, cell: number): number | null {
+  for (const [a, b] of getTwoStoryStaircasePairs(mapId)) {
+    if (cell === a) return b
+    if (cell === b) return a
+  }
+  return null
+}
+
+export function isStaircaseCell(mapId: MapId | undefined, cell: number): boolean {
+  return getStaircasePair(mapId, cell) !== null
+}
+
+export function getStaircaseLabel(mapId: MapId | undefined, cell: number): string | null {
+  const pair = getStaircasePair(mapId, cell)
+  if (pair === null) return null
+  const dest = toFloorRowCol(mapId, pair)
+  const dieRow = dest.floor === 1 ? dest.row + 4 : dest.row
+  return `${dest.floor === 1 ? '↑' : '↓'} ${dieRow},${dest.col}`
+}
+
 export const MIN_MULTIPLAYER_PLAYERS = 2
 export const MAX_PLAYERS = 6
 export const STARTING_AP = 4
@@ -54,6 +156,11 @@ export const AP_COSTS = {
   lobbyTransit: 2,
   ladderMove: 2,
   ladderMoveCarrying: 4,
+  erectLadder: 2,
+  climbLadder: 1,
+  climbLadderCarrying: 2,
+  collapseLadder: 1,
+  windowToggle: 1,
   treatPlayer: 1,
 } as const
 
@@ -71,7 +178,7 @@ export interface AmbulanceSpotConfig {
   edge: 'TOP' | 'RIGHT' | 'BOTTOM' | 'LEFT'
   label: string
   shortLabel: string
-  cells: readonly [number, number]
+  cells: readonly number[]
   orientation: 'horizontal' | 'vertical'
   rotationDeg: number
 }
@@ -153,13 +260,26 @@ export const HIGHRISE_ENGINE_SPOTS: readonly FireEngineSpotConfig[] = [
   { id: 'eng_bl', edge: 'LEFT', quadrant: 3, label: 'West Side', shortLabel: 'West', quadrantLabel: 'Q3 · Bottom-Left', cells: [40, 50], orientation: 'vertical', rotationDeg: 270 },
 ] as const
 
+export const TWO_STORY_ENGINE_SPOTS: readonly FireEngineSpotConfig[] = [
+  { id: 'eng_tl', edge: 'LEFT', quadrant: 0, label: 'West Side (Cols 1–3)', shortLabel: 'West', quadrantLabel: 'Left Half · Cols 1–3 (Both Floors)', cells: [8, 16], orientation: 'vertical', rotationDeg: 270 },
+  { id: 'eng_tr', edge: 'TOP', quadrant: 1, label: 'North Side (Cols 4–6)', shortLabel: 'North', quadrantLabel: 'Right Half · Cols 4–6 (Both Floors)', cells: [4, 5], orientation: 'horizontal', rotationDeg: 0 },
+] as const
+
+export const TWO_STORY_AMBULANCE_SPOTS: readonly AmbulanceSpotConfig[] = [
+  { id: 'amb_top', edge: 'TOP', label: 'North Left', shortLabel: 'North L', cells: [2, 3], orientation: 'horizontal', rotationDeg: 0 },
+  { id: 'amb_right', edge: 'TOP', label: 'North Right', shortLabel: 'North R', cells: [6, 7], orientation: 'horizontal', rotationDeg: 0 },
+  { id: 'amb_left', edge: 'LEFT', label: 'West Lower', shortLabel: 'West', cells: [24, 32], orientation: 'vertical', rotationDeg: 270 },
+] as const
+
 export function getEngineSpotsForMap(mapId: MapId = 'classic'): readonly FireEngineSpotConfig[] {
+  if (isTwoStoryMap(mapId)) return TWO_STORY_ENGINE_SPOTS
   if (mapId === 'brownstone') return BROWNSTONE_ENGINE_SPOTS
   if (mapId === 'highrise') return HIGHRISE_ENGINE_SPOTS
   return FIRE_ENGINE_SPOTS
 }
 
 export function getAmbulanceSpotsForMap(mapId: MapId = 'classic'): readonly AmbulanceSpotConfig[] {
+  if (isTwoStoryMap(mapId)) return TWO_STORY_AMBULANCE_SPOTS
   if (mapId === 'brownstone') return BROWNSTONE_AMBULANCE_SPOTS
   if (mapId === 'highrise') return []
   return AMBULANCE_SPOTS
@@ -167,12 +287,12 @@ export function getAmbulanceSpotsForMap(mapId: MapId = 'classic'): readonly Ambu
 
 export function getEngineSpotConfig(spotId: FireEngineSpotId, mapId: MapId = 'classic'): FireEngineSpotConfig {
   const list = getEngineSpotsForMap(mapId)
-  return list.find((s) => s.id === spotId) ?? list[2] ?? list[0]
+  return list.find((s) => s.id === spotId) ?? list[0]
 }
 
 export function getAmbulanceSpotConfig(spotId: AmbulanceSpotId, mapId: MapId = 'classic'): AmbulanceSpotConfig {
   const list = getAmbulanceSpotsForMap(mapId)
-  return list.find((s) => s.id === spotId) ?? AMBULANCE_SPOTS.find((s) => s.id === spotId) ?? AMBULANCE_SPOTS[0]
+  return list.find((s) => s.id === spotId) ?? list[0] ?? AMBULANCE_SPOTS[0]
 }
 
 export function getVehicleTrackDistance(
@@ -181,6 +301,14 @@ export function getVehicleTrackDistance(
   toSpot: FireEngineSpotId | AmbulanceSpotId,
   mapId: MapId = 'classic',
 ): number {
+  if (isTwoStoryMap(mapId)) {
+    const list: readonly { id: string }[] =
+      vehicle === 'engine' ? TWO_STORY_ENGINE_SPOTS : TWO_STORY_AMBULANCE_SPOTS
+    const fromIdx = list.findIndex((s) => s.id === fromSpot)
+    const toIdx = list.findIndex((s) => s.id === toSpot)
+    if (fromIdx === -1 || toIdx === -1) return -1
+    return fromIdx === toIdx ? 0 : 1 // 2nd Story PDF p.4: Drive anywhere for 2 AP
+  }
   if (mapId === 'brownstone') {
     const list: readonly { id: string; edge: string }[] =
       vehicle === 'engine' ? BROWNSTONE_ENGINE_SPOTS : BROWNSTONE_AMBULANCE_SPOTS
@@ -215,7 +343,13 @@ export function isColInQuadrant(col: number, quadrant: QuadrantId): boolean {
   return col >= b.minCol && col <= b.maxCol
 }
 
-export function isCellInQuadrant(cell: number, quadrant: QuadrantId): boolean {
+export function isCellInQuadrant(cell: number, quadrant: QuadrantId, mapId: MapId = 'classic'): boolean {
+  if (isTwoStoryMap(mapId)) {
+    if (cell < 0 || cell >= TWO_STORY_SIZE) return false
+    const { row, col } = toFloorRowCol(mapId, cell)
+    if (row < 1 || row > 4 || col < 1 || col > 6) return false
+    return quadrant === 0 ? col <= 3 : col >= 4
+  }
   if (cell < 0 || cell >= BOARD_SIZE) return false
   const row = Math.floor(cell / BOARD_COLS)
   const col = cell % BOARD_COLS
@@ -226,7 +360,19 @@ export function mapDiceToQuadrantTarget(
   rawRedDie: number,
   rawBlackDie: number,
   quadrant: QuadrantId,
+  mapId: MapId = 'classic',
 ): { targetRow: number; targetCol: number; targetCell: number; redFlipped: boolean; blackFlipped: boolean } {
+  if (isTwoStoryMap(mapId)) {
+    // PDF p.4: flip red 6-sided die (col 1..6) if needed; never flip black 8-sided die (row 1..8 across both floors)
+    const inHalf = quadrant === 0 ? rawRedDie <= 3 : rawRedDie >= 4
+    const redFlipped = !inHalf
+    const targetCol = redFlipped ? 7 - rawRedDie : rawRedDie
+    const targetRow = rawBlackDie // 1..4 on Ground Floor, 5..8 on 2nd Floor
+    const floor: 0 | 1 = targetRow <= 4 ? 0 : 1
+    const localRow = floor === 0 ? targetRow : targetRow - 4
+    const targetCell = floor * TWO_STORY_FLOOR_SIZE + localRow * TWO_STORY_COLS + targetCol
+    return { targetRow, targetCol, targetCell, redFlipped, blackFlipped: false }
+  }
   const redFlipped = !isRowInQuadrant(rawRedDie, quadrant)
   const blackFlipped = !isColInQuadrant(rawBlackDie, quadrant)
   const targetRow = redFlipped ? 7 - rawRedDie : rawRedDie
@@ -429,8 +575,8 @@ export const SPECIALIST_ROLES: Record<SpecialistRoleId, SpecialistConfig> = {
     id: 'engineer',
     label: 'Structural Engineer',
     shortLabel: 'Engineer',
-    cardImage: '/assets/aistudio/image_1c1c3caa.png',
-    tokenImage: '/assets/aistudio/image_1c1c3caa.png',
+    cardImage: '/images/roles/engineer.jpg',
+    tokenImage: '/images/tokens/engineer.jpg',
     baseAp: 4,
     bonusMoveAp: 0,
     bonusExtinguishAp: 0,
@@ -507,7 +653,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
   { id: 'paramedic', label: 'Paramedic', src: '/images/tokens/paramedic.jpg', rimColor: 'border-sky-300/85' },
   { id: 'driver', label: 'Driver / Operator', src: '/images/tokens/driver.jpg', rimColor: 'border-amber-400/80' },
   { id: 'captain', label: 'Fire Captain', src: '/images/tokens/captain.jpg', rimColor: 'border-yellow-400/80' },
-  { id: 'engineer', label: 'Structural Engineer', src: '/assets/aistudio/image_1c1c3caa.png', rimColor: 'border-orange-400/90' },
+  { id: 'engineer', label: 'Structural Engineer', src: '/images/tokens/engineer.jpg', rimColor: 'border-orange-400/90' },
 ] as const
 
 export const DEFAULT_AVATAR = AVATAR_OPTIONS[0].src
@@ -549,13 +695,25 @@ export const MAP_OPTIONS: readonly MapOption[] = [
     id: 'brownstone',
     label: 'Brownstone',
     description: 'Urban duplex with shared party walls & side bays',
-    thumbnail: '/assets/aistudio/image_4acfdaa7.png',
+    thumbnail: '/images/brownstone_thumb.webp',
   },
   {
     id: 'highrise',
     label: 'High Rise',
     description: 'Office tower with elevators, ladders & light walls',
-    thumbnail: '/assets/aistudio/image_d8076fa8.png',
+    thumbnail: '/images/highrise_thumb.webp',
+  },
+  {
+    id: 'villa',
+    label: 'Villa (2-Story)',
+    description: 'Two-floor home with staircase, windows & ladders',
+    thumbnail: '/images/rooms/living.jpg',
+  },
+  {
+    id: 'hotel',
+    label: 'Hotel (2-Story)',
+    description: 'Two-floor hotel with grand lobby, suites & stairs',
+    thumbnail: '/images/rooms/dining.jpg',
   },
 ] as const
 
@@ -648,6 +806,8 @@ export interface MapLayoutConfig {
   southReinforcedWalls?: readonly number[]
   eastReinforcedWalls?: readonly number[]
   eastElevatorDoors?: readonly number[]
+  southWindows?: readonly number[]
+  eastWindows?: readonly number[]
 }
 
 /** Exact floor plan matching the Ranch House tabletop board photo (45 walls, 7 closed doors, 2 open doors). */
@@ -748,9 +908,78 @@ export const HIGHRISE_LAYOUT: MapLayoutConfig = {
   eastOpenDoors: [],
 }
 
+/** 2nd Story: Villa (A1 ground 0..47, A2 upper 48..95). Staircase: 18 (A1 r2c2) <-> 65 (A2 r6c1). */
+export const VILLA_LAYOUT: MapLayoutConfig = {
+  southWalls: [
+    // A1 outer N (south of r=0) & S (south of r=4)
+    1, 2, 4,
+    33, 34, 35, 36, 37, 38,
+    // A1 interior
+    9, 10, 18, 20, 21, 22,
+    // A2 outer N (south of 48+r=0) & S (south of 48+r=4)
+    49, 50, 52,
+    81, 82, 83, 84, 85, 86,
+    // A2 interior (stair 65 open south -> 73!)
+    57, 58, 68, 69, 74,
+  ],
+  eastWalls: [
+    // A1 outer W (east of c=0) & E (east of c=6)
+    16, 22,
+    // A1 interior (stair 18 open east -> 19!)
+    17,
+    // A2 outer W & E
+    64, 80, 70, 78,
+    // A2 interior (stair 65 walled east)
+    65, 67, 81, 83,
+  ],
+  southLightWalls: [],
+  eastLightWalls: [12, 34],
+  southClosedDoors: [19, 70],
+  eastClosedDoors: [10, 20, 58, 59, 75],
+  southOpenDoors: [3],
+  eastOpenDoors: [30],
+  southWindows: [5, 6, 51, 53, 54],
+  eastWindows: [8, 24, 32, 14, 38, 56, 72, 62, 86],
+}
+
+/** 2nd Story: Hotel (B1 ground 0..47, B2 upper 48..95). Staircase: 37 (B1 r4c5) <-> 84 (B2 r8c4). */
+export const HOTEL_LAYOUT: MapLayoutConfig = {
+  southWalls: [
+    // B1 outer N & S
+    1, 2,
+    33, 34, 35, 36, 37, 38,
+    // B1 interior (pantry 17 open south to dining 25; stair 37 open north -> 29!)
+    9, 11, 22,
+    // B2 outer N & S
+    49, 50, 53,
+    81, 82, 83, 84, 85, 86,
+    // B2 interior (suite 1/2/3 bath south walls 65, 68, 69; stair 84 open west -> 83!)
+    65, 68, 69, 74,
+  ],
+  eastWalls: [
+    // B1 outer W & E
+    8, 16, 22,
+    // B1 interior
+    11, 17, 27, 35, 36,
+    // B2 outer W & E
+    64, 80, 70, 86,
+    // B2 interior (stair 84 open west -> 83!)
+  ],
+  southLightWalls: [57, 60, 61, 76, 77],
+  eastLightWalls: [13, 37, 58, 59, 60, 66, 68, 84],
+  southClosedDoors: [10, 66, 67, 70, 78],
+  eastClosedDoors: [9, 10, 19, 21, 29, 65, 67, 69],
+  southOpenDoors: [4, 5],
+  eastOpenDoors: [32, 38],
+  southWindows: [3, 6, 51, 52, 54],
+  eastWindows: [24, 14, 30, 56, 72, 62, 78],
+}
+
 export const MAP_LAYOUTS: Record<MapId, MapLayoutConfig> = {
   classic: RANCH_LAYOUT,
   beach: BEACH_LAYOUT,
   brownstone: BROWNSTONE_LAYOUT,
   highrise: HIGHRISE_LAYOUT,
+  villa: VILLA_LAYOUT,
+  hotel: HOTEL_LAYOUT,
 }

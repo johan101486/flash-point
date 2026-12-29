@@ -161,25 +161,25 @@ export default function StepPlaybackBanner({
           ? 'flex flex-col gap-2 px-3 py-2.5 sm:px-3.5'
           : `flex flex-col gap-2.5 rounded-lg border px-3.5 py-3 shadow-xl transition-colors ${
               isExplosiveStep
-                ? 'border-red-400/80 bg-slate-900/96 shadow-red-950/40'
+                ? 'border-red-400/80 bg-[#161B22]/96 shadow-red-950/40'
                 : isTurnResolution && summary.hasExplosion
-                  ? 'border-red-500/55 bg-slate-900/95'
+                  ? 'border-red-500/55 bg-[#161B22]/96'
                   : isTurnResolution
-                    ? 'border-amber-400/60 bg-slate-900/95'
-                    : 'border-slate-700/90 bg-slate-900/95'
+                    ? 'border-[#F59E0B]/60 bg-[#161B22]/96'
+                    : 'border-[#2A323D] bg-[#161B22]/96'
             }`
       }
     >
       {/* Prominent Fire Phase / Setup Phase announcement header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2A323D] pb-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span
             className={`inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 font-display text-sm font-bold uppercase tracking-wider whitespace-nowrap ${
               isTurnResolution && summary.hasExplosion
                 ? 'border-red-400/80 bg-red-500/25 text-red-50'
                 : isTurnResolution
-                  ? 'border-amber-400/75 bg-amber-500/20 text-amber-100'
-                  : 'border-slate-600 bg-slate-800 text-slate-100'
+                  ? 'border-[#F59E0B]/75 bg-[#F59E0B]/20 text-amber-100'
+                  : 'border-[#2A323D] bg-[#0F1319] text-slate-100'
             }`}
           >
             {isTurnResolution && summary.hasExplosion ? (
@@ -204,7 +204,7 @@ export default function StepPlaybackBanner({
             <button
               type="button"
               onClick={onJumpToQueued}
-              className="inline-flex items-center gap-1 rounded border border-amber-400/70 bg-amber-500/20 px-2 py-1 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-amber-500/30 whitespace-nowrap"
+              className="inline-flex items-center gap-1 rounded border border-[#F59E0B]/70 bg-[#F59E0B]/20 px-2 py-1 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-[#F59E0B]/30 whitespace-nowrap"
             >
               New turn ready
               <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -214,7 +214,7 @@ export default function StepPlaybackBanner({
             type="button"
             onClick={onSkip}
             title="Skip to live board (Esc)"
-            className="inline-flex items-center gap-1 rounded border border-slate-600 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-100 transition-colors hover:border-amber-400/70 hover:bg-slate-700 whitespace-nowrap"
+            className="inline-flex items-center gap-1 rounded border border-[#2A323D] bg-[#0F1319] px-2.5 py-1 text-[11px] font-semibold text-slate-100 transition-colors hover:border-[#F59E0B]/70 hover:bg-[#1E2530] whitespace-nowrap"
           >
             <SkipForward className="h-3 w-3" aria-hidden="true" />
             Skip
@@ -240,7 +240,7 @@ export default function StepPlaybackBanner({
         className={`flex flex-wrap items-center gap-2.5 rounded-md border px-2.5 py-2 ${
           isExplosiveStep
             ? 'border-red-400/50 bg-red-950/35'
-            : 'border-slate-800 bg-slate-950/60'
+            : 'border-[#2A323D] bg-[#0F1319]'
         }`}
       >
         <span
@@ -263,7 +263,7 @@ export default function StepPlaybackBanner({
             onClick={onPrev}
             title="Previous step (Left Arrow)"
             aria-label="Previous step"
-            className="inline-flex h-6 items-center gap-0.5 rounded border border-slate-700 bg-slate-800/80 px-1.5 text-[11px] font-medium text-slate-200 transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+            className="inline-flex h-6 items-center gap-0.5 rounded border border-[#2A323D] bg-[#0F1319] px-1.5 text-[11px] font-medium text-slate-200 transition-colors hover:border-slate-500 hover:bg-[#1E2530] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
           >
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
             Prev
@@ -275,8 +275,8 @@ export default function StepPlaybackBanner({
             aria-label={isPlaying ? 'Pause auto-advance' : 'Auto-advance steps'}
             className={`inline-flex h-6 items-center gap-1 rounded border px-2 text-[11px] font-semibold transition-colors whitespace-nowrap ${
               isPlaying
-                ? 'border-amber-400/70 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30'
-                : 'border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-700'
+                ? 'border-[#F59E0B]/70 bg-[#F59E0B]/20 text-amber-100 hover:bg-[#F59E0B]/30'
+                : 'border-[#2A323D] bg-[#0F1319] text-slate-200 hover:border-slate-500 hover:bg-[#1E2530]'
             }`}
           >
             {isPlaying ? (
@@ -298,8 +298,8 @@ export default function StepPlaybackBanner({
             aria-label={isLast ? 'Finish playback' : 'Next step'}
             className={`inline-flex h-6 items-center gap-0.5 rounded border px-2 text-[11px] font-semibold transition-colors whitespace-nowrap ${
               !isPlaying
-                ? 'border-amber-400/70 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30'
-                : 'border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-700'
+                ? 'border-[#F59E0B]/70 bg-[#F59E0B]/20 text-amber-100 hover:bg-[#F59E0B]/30'
+                : 'border-[#2A323D] bg-[#0F1319] text-slate-200 hover:border-slate-500 hover:bg-[#1E2530]'
             }`}
           >
             {isLast ? 'Done' : 'Next'}
@@ -310,7 +310,7 @@ export default function StepPlaybackBanner({
         {/* Progress track */}
         <div
           aria-hidden="true"
-          className="h-1.5 min-w-[60px] flex-1 overflow-hidden rounded-sm bg-slate-800"
+          className="h-1.5 min-w-[60px] flex-1 overflow-hidden rounded-sm bg-[#0F1319]"
         >
           <div
             className={`h-full transition-all duration-200 ${barClass}`}
@@ -323,7 +323,7 @@ export default function StepPlaybackBanner({
             type="button"
             onClick={cycleSpeed}
             title="Cycle playback speed"
-            className="inline-flex h-6 items-center rounded border border-slate-700 bg-slate-800/80 px-1.5 font-mono text-[10px] font-semibold text-slate-200 tabular-nums transition-colors hover:bg-slate-700 whitespace-nowrap"
+            className="inline-flex h-6 items-center rounded border border-[#2A323D] bg-[#0F1319] px-1.5 font-mono text-[10px] font-semibold text-slate-200 tabular-nums transition-colors hover:border-slate-500 hover:bg-[#1E2530] whitespace-nowrap"
           >
             {speed}x
           </button>
@@ -335,7 +335,7 @@ export default function StepPlaybackBanner({
             className={`inline-flex h-6 items-center rounded border px-1.5 text-[10px] font-semibold transition-colors whitespace-nowrap ${
               autoPlayEnabled
                 ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
-                : 'border-slate-700 bg-slate-800/60 text-slate-300 hover:text-slate-100'
+                : 'border-[#2A323D] bg-[#0F1319] text-slate-300 hover:border-slate-500 hover:text-slate-100'
             }`}
           >
             Auto: {autoPlayEnabled ? 'On' : 'Off'}
@@ -348,7 +348,7 @@ export default function StepPlaybackBanner({
             className={`inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-semibold transition-colors whitespace-nowrap ${
               diceAutoDismiss
                 ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
-                : 'border-slate-700 bg-slate-800/60 text-slate-300 hover:text-slate-100'
+                : 'border-[#2A323D] bg-[#0F1319] text-slate-300 hover:border-slate-500 hover:text-slate-100'
             }`}
           >
             {diceAutoDismiss ? (

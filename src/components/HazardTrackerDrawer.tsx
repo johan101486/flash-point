@@ -43,7 +43,7 @@ export default function HazardTrackerDrawer({
         tabIndex={open ? 0 : -1}
         aria-label="Close hazard tracker drawer"
         onClick={onClose}
-        className={`absolute inset-0 bg-slate-950/65 backdrop-blur-[2px] transition-opacity duration-200 ease-out motion-reduce:transition-none ${
+        className={`absolute inset-0 bg-[#0E1116]/75 backdrop-blur-[2px] transition-opacity duration-200 ease-out motion-reduce:transition-none ${
           open ? 'opacity-100' : 'opacity-0'
         }`}
       />
@@ -53,16 +53,17 @@ export default function HazardTrackerDrawer({
         role="dialog"
         aria-modal="true"
         aria-label="Hazard tracker"
-        className={`fixed inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-slate-800 bg-slate-950/95 shadow-2xl transition-transform duration-200 ease-out motion-reduce:transition-none ${
+        className={`fixed inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-[#2A323D] bg-[#161B22]/98 shadow-2xl transition-transform duration-200 ease-out motion-reduce:transition-none ${
           open ? 'translate-x-0' : 'translate-x-full'
         }`}
       >
+        <div className="cmd-hazard-stripe-h h-1 w-full shrink-0" aria-hidden="true" />
         {/* Header */}
-        <header className="flex items-start justify-between gap-3 border-b border-slate-800 px-5 py-4">
+        <header className="flex items-start justify-between gap-3 border-b border-[#2A323D] px-5 py-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Flame className="h-4 w-4 text-amber-400" aria-hidden="true" />
-              <h2 className="font-display text-xl font-bold tracking-tight text-slate-50">
+              <Flame className="h-4 w-4 text-[#F59E0B]" aria-hidden="true" />
+              <h2 className="font-display text-xl font-bold uppercase tracking-wide text-slate-50">
                 Hazard Tracker
               </h2>
             </div>
@@ -75,7 +76,7 @@ export default function HazardTrackerDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close hazard tracker"
-            className="shrink-0 rounded-md border border-slate-700 p-1.5 text-slate-300 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-slate-50 focus-visible:outline-2 focus-visible:outline-amber-400"
+            className="shrink-0 rounded-md border border-[#2A323D] bg-[#0F1319] p-1.5 text-slate-300 transition-colors hover:border-slate-500 hover:bg-[#1E2530] hover:text-slate-50 focus-visible:outline-2 focus-visible:outline-[#F59E0B]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -86,12 +87,12 @@ export default function HazardTrackerDrawer({
           <HazardProbabilityWidget room={room} defaultDetailsOpen embedded />
         </div>
 
-        <footer className="flex items-center justify-between border-t border-slate-800 px-5 py-3 text-[11px] text-slate-400">
+        <footer className="flex items-center justify-between border-t border-[#2A323D] bg-[#0F1319]/70 px-5 py-3 text-[11px] text-slate-400">
           <span>
-            Press <kbd className="rounded border border-slate-700 px-1 font-mono text-[10px] text-slate-300">H</kbd> to toggle
+            Press <kbd className="rounded border border-[#2A323D] bg-[#161B22] px-1 font-mono text-[10px] text-slate-300">H</kbd> to toggle
           </span>
           <span>
-            <kbd className="rounded border border-slate-700 px-1 font-mono text-[10px] text-slate-300">Esc</kbd> to close
+            <kbd className="rounded border border-[#2A323D] bg-[#161B22] px-1 font-mono text-[10px] text-slate-300">Esc</kbd> to close
           </span>
         </footer>
       </aside>

@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Cloud, Flame, ShieldAlert, Sparkles, Timer, TimerOff, X, Zap } from 'lucide-react'
-import { BOARD_COLS } from '@/shared/constants'
-import { isInsideBuilding } from '@/shared/engine'
-import type { ResolutionStep } from '@/shared/types'
+import { BOARD_COLS, isTwoStoryMap, toFloorRowCol } from '@/shared/constants'
+import { getFloorBoardCode, isInsideBuilding } from '@/shared/engine'
+import type { MapId, ResolutionStep } from '@/shared/types'
 
 export type DiceRollTone = 'danger' | 'fire' | 'warning' | 'smoke'
 
@@ -11,6 +11,7 @@ export interface DiceRollInfo {
   cell: number
   rowDie: number
   colDie: number
+  floorLabel?: string
   side: 'left' | 'right'
   headerLabel: string
   outcome: string
@@ -34,17 +35,32 @@ const ELIGIBLE_PHASES = new Set([
 export function extractDiceRollInfo(
   step: ResolutionStep | null,
   sequenceId: string | null,
+  mapId: MapId = 'classic',
 ): DiceRollInfo | null {
   if (!step || !ELIGIBLE_PHASES.has(step.phase)) return null
   const cell = step.focusCells[0]
-  if (cell === undefined || !isInsideBuilding(cell)) return null
+  if (cell === undefined || !isInsideBuilding(cell, mapId)) return null
 
-  const rowDie = Math.floor(cell / BOARD_COLS)
-  const colDie = cell % BOARD_COLS
-  // Double-check die range matches the 6x8 interior grid (Red d6 ROW 1-6, Black d8 COL 1-8)
-  if (rowDie < 1 || rowDie > 6 || colDie < 1 || colDie > 8) return null
+  let rowDie: number
+  let colDie: number
+  let floorLabel: string | undefined
+  let side: 'left' | 'right'
 
-  const side: 'left' | 'right' = colDie <= 4 ? 'right' : 'left'
+  if (isTwoStoryMap(mapId)) {
+    const { floor, row, col } = toFloorRowCol(mapId, cell)
+    floorLabel = getFloorBoardCode(mapId, floor)
+    rowDie = floor === 1 ? row + 4 : row
+    colDie = col
+    if (rowDie < 1 || rowDie > 8 || colDie < 1 || colDie > 6) return null
+    side = colDie <= 3 ? 'right' : 'left'
+  } else {
+    rowDie = Math.floor(cell / BOARD_COLS)
+    colDie = cell % BOARD_COLS
+    // Double-check die range matches the 6x8 interior grid (Red d6 ROW 1-6, Black d8 COL 1-8)
+    if (rowDie < 1 || rowDie > 6 || colDie < 1 || colDie > 8) return null
+    side = colDie <= 4 ? 'right' : 'left'
+  }
+
   const headerLabel = step.phase === 'setup_explosion' ? 'Setup Blast Roll' : 'Advance Fire Roll'
 
   let outcome = 'FIRE ROLL'
@@ -82,6 +98,7 @@ export function extractDiceRollInfo(
     cell,
     rowDie,
     colDie,
+    floorLabel,
     side,
     headerLabel,
     outcome,
@@ -147,6 +164,11 @@ export default function DiceRollOverlay({
   const [phase, setPhase] = useState<'tumbling' | 'settled'>('tumbling')
   const [displayRow, setDisplayRow] = useState<number>(info.rowDie)
   const [displayCol, setDisplayCol] = useState<number>(info.colDie)
+  const onDismissRef = useRef(onDismiss)
+  onDismissRef.current = onDismiss
+
+  const rowMax = info.floorLabel ? 8 : 6
+  const colMax = info.floorLabel ? 6 : 8
 
   useEffect(() => {
     const prefersReduced =
@@ -161,12 +183,12 @@ export default function DiceRollOverlay({
     }
 
     setPhase('tumbling')
-    setDisplayRow(1 + ((info.rowDie + 2) % 6))
-    setDisplayCol(1 + ((info.colDie + 3) % 8))
+    setDisplayRow(1 + ((info.rowDie + 2) % rowMax))
+    setDisplayCol(1 + ((info.colDie + 3) % colMax))
 
     const tickTimer = window.setInterval(() => {
-      setDisplayRow(1 + Math.floor(Math.random() * 6))
-      setDisplayCol(1 + Math.floor(Math.random() * 8))
+      setDisplayRow(1 + Math.floor(Math.random() * rowMax))
+      setDisplayCol(1 + Math.floor(Math.random() * colMax))
     }, TICK_MS)
 
     const settleTimer = window.setTimeout(() => {
@@ -180,13 +202,13 @@ export default function DiceRollOverlay({
       window.clearInterval(tickTimer)
       window.clearTimeout(settleTimer)
     }
-  }, [info.key, info.rowDie, info.colDie])
+  }, [info.key, info.rowDie, info.colDie, rowMax, colMax])
 
   useEffect(() => {
     if (!autoDismiss || phase !== 'settled') return
-    const dismissTimer = window.setTimeout(onDismiss, AUTO_DISMISS_MS)
+    const dismissTimer = window.setTimeout(() => onDismissRef.current(), AUTO_DISMISS_MS)
     return () => window.clearTimeout(dismissTimer)
-  }, [autoDismiss, phase, info.key]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [autoDismiss, phase, info.key])
 
   const visuals = getToneVisuals(info.tone)
   const OutcomeIcon =
@@ -228,6 +250,11 @@ export default function DiceRollOverlay({
               className={`font-display text-xs font-bold uppercase tracking-[0.1em] ${visuals.headerText}`}
             >
               {info.headerLabel}
+              {info.floorLabel && (
+                <span className="ml-1.5 font-mono text-[10px] font-bold text-slate-200">
+                  · {info.floorLabel}
+                </span>
+              )}
             </span>
             <span
               className="inline-flex h-5 w-5 items-center justify-center rounded border border-[#2A323D] bg-[#0F1319] text-slate-400 hover:text-slate-100"
@@ -251,9 +278,9 @@ export default function DiceRollOverlay({
                 </span>
                 <span
                   aria-hidden="true"
-                  className="absolute right-1 bottom-0.5 font-mono text-[8px] font-bold uppercase text-red-100/80"
+                  className="absolute right-1 bottom-0.5 font-mono text-[10px] font-bold uppercase text-red-100/90"
                 >
-                  d6
+                  {info.floorLabel ? 'd8' : 'd6'}
                 </span>
               </div>
               <span className="font-display text-[11px] font-bold uppercase tracking-[0.14em] text-red-300">
@@ -263,7 +290,7 @@ export default function DiceRollOverlay({
 
             <span
               aria-hidden="true"
-              className="mb-4 font-mono text-base font-bold text-slate-500"
+              className="mb-4 font-mono text-base font-bold text-slate-300"
             >
               ×
             </span>
@@ -308,9 +335,9 @@ export default function DiceRollOverlay({
                 </span>
                 <span
                   aria-hidden="true"
-                  className="absolute right-2 bottom-1 font-mono text-[8px] font-bold uppercase text-slate-400"
+                  className="absolute right-1.5 bottom-0.5 font-mono text-[10px] font-bold uppercase text-slate-300"
                 >
-                  d8
+                  {info.floorLabel ? 'd6' : 'd8'}
                 </span>
               </div>
               <span className="font-display text-[11px] font-bold uppercase tracking-[0.14em] text-slate-300">
@@ -333,7 +360,7 @@ export default function DiceRollOverlay({
               <>
                 <OutcomeIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span className="tabular-nums">
-                  Target: ({info.rowDie}, {info.colDie}) · {info.outcome}
+                  {info.floorLabel ? `${info.floorLabel} ` : ''}({info.rowDie}, {info.colDie}) · {info.outcome}
                 </span>
               </>
             )}

@@ -60,7 +60,7 @@
         },
         "mapId": {
           "type": "string",
-          "enum": ["classic", "beach", "brownstone", "highrise"],
+          "enum": ["classic", "beach", "brownstone", "highrise", "villa", "hotel"],
           "description": "Map layout identifier."
         },
         "ruleset": {

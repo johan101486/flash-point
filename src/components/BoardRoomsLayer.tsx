@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BOARD_COLS, BOARD_ROWS } from '@/shared/constants'
+import { BOARD_COLS, BOARD_ROWS, getBoardDims, isTwoStoryMap } from '@/shared/constants'
 import type { MapId } from '@/shared/types'
 import brownstoneNKitchenImg from '@/assets/images/brownstone_n_kitchen_1798157322868.jpg'
 import brownstoneSKitchenImg from '@/assets/images/brownstone_s_kitchen_1798157324723.jpg'
@@ -13,6 +13,12 @@ import highriseNCubiclesImg from '@/assets/images/highrise_n_cubicles_1798217586
 import highriseSCubiclesImg from '@/assets/images/highrise_s_cubicles_1798217587412.jpg'
 import highriseExecOfficeImg from '@/assets/images/highrise_exec_office_1798217586553.jpg'
 import highriseElevatorsImg from '@/assets/images/highrise_elevators_1798217586880.jpg'
+import villaLivingImg from '@/assets/images/villa_living_1798266688036.jpg'
+import villaBedroomImg from '@/assets/images/villa_bedroom_1798266688134.jpg'
+import villaKitchenImg from '@/assets/images/villa_kitchen_1798266687590.jpg'
+import hotelLobbyImg from '@/assets/images/hotel_lobby_1798266690287.jpg'
+import hotelDiningImg from '@/assets/images/hotel_dining_1798266689128.jpg'
+import hotelGuestRoomImg from '@/assets/images/hotel_guest_room_1798266690910.jpg'
 
 export interface RoomZone {
   id: string
@@ -44,6 +50,13 @@ export interface RoomZone {
     | 'carpet-lobby-red'
     | 'tile-restroom-check'
     | 'elevator-shaft'
+    | 'tile-villa-bath'
+    | 'tile-light-hall'
+    | 'tile-mosaic'
+    | 'wood-closet'
+    | 'wood-office'
+    | 'stair-up'
+    | 'stair-down'
 }
 
 export const RANCH_ROOM_ZONES: readonly RoomZone[] = [
@@ -97,7 +110,55 @@ export const HIGHRISE_ROOM_ZONES: readonly RoomZone[] = [
   { id: 's-cubicles', label: 'South East Cubicles', row: 4, col: 7, rowSpan: 3, colSpan: 2, src: highriseSCubiclesImg, fallbackStyle: 'carpet-slate' },
 ] as const
 
-export function getRoomZonesForMap(mapId: MapId = 'classic'): readonly RoomZone[] {
+export const VILLA_F1_ZONES: readonly RoomZone[] = [
+  { id: 'v1-bath', label: 'Bathroom', row: 1, col: 1, rowSpan: 1, colSpan: 2, fallbackStyle: 'tile-villa-bath' },
+  { id: 'v1-closet', label: 'Closet', row: 2, col: 1, rowSpan: 1, colSpan: 1, fallbackStyle: 'wood-closet' },
+  { id: 'v1-stair', label: 'Staircase (↓ A2)', row: 2, col: 2, rowSpan: 1, colSpan: 1, fallbackStyle: 'stair-down' },
+  { id: 'v1-kitchen', label: 'Kitchen & Dining', row: 3, col: 1, rowSpan: 2, colSpan: 2, src: villaKitchenImg, fallbackStyle: 'tile-light-hall' },
+  { id: 'v1-hall', label: 'Foyer & Hall', row: 1, col: 3, rowSpan: 2, colSpan: 2, fallbackStyle: 'tile-light-hall' },
+  { id: 'v1-office', label: 'Study', row: 1, col: 5, rowSpan: 2, colSpan: 2, fallbackStyle: 'wood-office' },
+  { id: 'v1-living', label: 'Living Room', row: 3, col: 3, rowSpan: 2, colSpan: 4, src: villaLivingImg, fallbackStyle: 'wood-honey' },
+] as const
+
+export const VILLA_F2_ZONES: readonly RoomZone[] = [
+  { id: 'v2-bath', label: 'Upper Bathroom', row: 1, col: 1, rowSpan: 1, colSpan: 2, fallbackStyle: 'tile-villa-bath' },
+  { id: 'v2-stair', label: 'Staircase (↑ A1)', row: 2, col: 1, rowSpan: 1, colSpan: 1, fallbackStyle: 'stair-up' },
+  { id: 'v2-hall-w', label: 'Upper Landing', row: 2, col: 2, rowSpan: 3, colSpan: 1, fallbackStyle: 'wood-honey' },
+  { id: 'v2-hall-c', label: 'Upper Hall', row: 1, col: 3, rowSpan: 4, colSpan: 1, fallbackStyle: 'wood-honey' },
+  { id: 'v2-balcony', label: 'Alcove', row: 3, col: 1, rowSpan: 2, colSpan: 1, fallbackStyle: 'wood-oak' },
+  { id: 'v2-bed-n', label: 'Guest Bedroom', row: 1, col: 4, rowSpan: 2, colSpan: 3, src: villaBedroomImg, flipY: true, fallbackStyle: 'wood-oak' },
+  { id: 'v2-bed-s', label: 'Master Bedroom', row: 3, col: 4, rowSpan: 2, colSpan: 3, src: villaBedroomImg, fallbackStyle: 'wood-oak' },
+] as const
+
+export const HOTEL_F1_ZONES: readonly RoomZone[] = [
+  { id: 'h1-restrooms', label: 'Restrooms', row: 1, col: 1, rowSpan: 1, colSpan: 3, fallbackStyle: 'tile-restroom-check' },
+  { id: 'h1-pantry', label: 'Pantry', row: 2, col: 1, rowSpan: 1, colSpan: 1, fallbackStyle: 'wood-closet' },
+  { id: 'h1-dining-l', label: 'Dining Hall', row: 3, col: 1, rowSpan: 2, colSpan: 1, src: hotelDiningImg, flipX: true, fallbackStyle: 'tile-terracotta' },
+  { id: 'h1-dining', label: 'Dining Room', row: 2, col: 2, rowSpan: 3, colSpan: 2, src: hotelDiningImg, fallbackStyle: 'tile-terracotta' },
+  { id: 'h1-lobby', label: 'Grand Lobby', row: 1, col: 4, rowSpan: 3, colSpan: 2, src: hotelLobbyImg, fallbackStyle: 'carpet-lobby-red' },
+  { id: 'h1-reception', label: 'Front Desk', row: 4, col: 4, rowSpan: 1, colSpan: 1, fallbackStyle: 'wood-walnut' },
+  { id: 'h1-stair', label: 'Staircase (↓ B2)', row: 4, col: 5, rowSpan: 1, colSpan: 1, fallbackStyle: 'stair-down' },
+  { id: 'h1-office', label: 'Manager Office', row: 1, col: 6, rowSpan: 2, colSpan: 1, fallbackStyle: 'wood-office' },
+  { id: 'h1-kitchen', label: 'Service Kitchen', row: 3, col: 6, rowSpan: 2, colSpan: 1, fallbackStyle: 'tile-stone' },
+] as const
+
+export const HOTEL_F2_ZONES: readonly RoomZone[] = [
+  { id: 'h2-suite1', label: 'Suite 201', row: 1, col: 1, rowSpan: 1, colSpan: 2, src: hotelGuestRoomImg, fallbackStyle: 'carpet-exec' },
+  { id: 'h2-bath1', label: 'Bath 201', row: 2, col: 1, rowSpan: 1, colSpan: 1, fallbackStyle: 'tile-villa-bath' },
+  { id: 'h2-entry1', label: 'Entry 201', row: 2, col: 2, rowSpan: 1, colSpan: 1, fallbackStyle: 'wood-honey' },
+  { id: 'h2-suite2', label: 'Suite 202', row: 1, col: 3, rowSpan: 1, colSpan: 2, src: hotelGuestRoomImg, flipX: true, fallbackStyle: 'carpet-exec' },
+  { id: 'h2-entry2', label: 'Entry 202', row: 2, col: 3, rowSpan: 1, colSpan: 1, fallbackStyle: 'wood-honey' },
+  { id: 'h2-bath2', label: 'Bath 202', row: 2, col: 4, rowSpan: 1, colSpan: 1, fallbackStyle: 'tile-villa-bath' },
+  { id: 'h2-suite3', label: 'Suite 203', row: 1, col: 5, rowSpan: 1, colSpan: 2, src: hotelGuestRoomImg, fallbackStyle: 'carpet-exec' },
+  { id: 'h2-bath3', label: 'Bath 203', row: 2, col: 5, rowSpan: 1, colSpan: 1, fallbackStyle: 'tile-villa-bath' },
+  { id: 'h2-entry3', label: 'Entry 203', row: 2, col: 6, rowSpan: 1, colSpan: 1, fallbackStyle: 'wood-honey' },
+  { id: 'h2-hall', label: 'Mosaic Hallway', row: 3, col: 1, rowSpan: 1, colSpan: 6, fallbackStyle: 'tile-mosaic' },
+  { id: 'h2-hall-s', label: 'South Gallery', row: 4, col: 1, rowSpan: 1, colSpan: 3, fallbackStyle: 'tile-mosaic' },
+  { id: 'h2-stair', label: 'Staircase (↑ B1)', row: 4, col: 4, rowSpan: 1, colSpan: 1, fallbackStyle: 'stair-up' },
+  { id: 'h2-linen', label: 'Linen Room', row: 4, col: 5, rowSpan: 1, colSpan: 2, fallbackStyle: 'tile-stone' },
+] as const
+
+export function getRoomZonesForMap(mapId: MapId = 'classic', floor: 0 | 1 = 0): readonly RoomZone[] {
   switch (mapId) {
     case 'beach':
       return BEACH_ROOM_ZONES
@@ -105,24 +166,37 @@ export function getRoomZonesForMap(mapId: MapId = 'classic'): readonly RoomZone[
       return BROWNSTONE_ROOM_ZONES
     case 'highrise':
       return HIGHRISE_ROOM_ZONES
+    case 'villa':
+      return floor === 1 ? VILLA_F2_ZONES : VILLA_F1_ZONES
+    case 'hotel':
+      return floor === 1 ? HOTEL_F2_ZONES : HOTEL_F1_ZONES
     default:
       return RANCH_ROOM_ZONES
   }
 }
 
-export function getRoomLabelForCell(row: number, col: number, mapId: MapId = 'classic'): string | undefined {
-  const zones = getRoomZonesForMap(mapId)
+export function getRoomLabelForCell(
+  row: number,
+  col: number,
+  mapId: MapId = 'classic',
+  floor: 0 | 1 = 0,
+): string | undefined {
+  const zones = getRoomZonesForMap(mapId, floor)
   return zones.find(
     (z) => row >= z.row && row < z.row + z.rowSpan && col >= z.col && col < z.col + z.colSpan,
   )?.label
 }
 
-function zoneBoxStyle(zone: Pick<RoomZone, 'row' | 'col' | 'rowSpan' | 'colSpan'>) {
+function zoneBoxStyle(
+  zone: Pick<RoomZone, 'row' | 'col' | 'rowSpan' | 'colSpan'>,
+  cols: number = BOARD_COLS,
+  rows: number = BOARD_ROWS,
+) {
   return {
-    left: `${(zone.col / BOARD_COLS) * 100}%`,
-    top: `${(zone.row / BOARD_ROWS) * 100}%`,
-    width: `${(zone.colSpan / BOARD_COLS) * 100}%`,
-    height: `${(zone.rowSpan / BOARD_ROWS) * 100}%`,
+    left: `${(zone.col / cols) * 100}%`,
+    top: `${(zone.row / rows) * 100}%`,
+    width: `${(zone.colSpan / cols) * 100}%`,
+    height: `${(zone.rowSpan / rows) * 100}%`,
   }
 }
 
@@ -355,6 +429,78 @@ function FallbackTexture({ style }: { style: RoomZone['fallbackStyle'] }) {
             backgroundColor: '#334155',
             backgroundImage:
               'repeating-linear-gradient(45deg, rgba(15,23,42,0.55) 0px, rgba(15,23,42,0.55) 6px, rgba(71,85,105,0.35) 6px, rgba(71,85,105,0.35) 12px)',
+          }}
+        />
+      )
+    case 'tile-villa-bath':
+      return (
+        <div
+          className="h-full w-full"
+          style={{
+            backgroundColor: '#8ba48e',
+            backgroundImage:
+              'linear-gradient(rgba(236,245,236,0.35) 1px, transparent 1px), linear-gradient(90deg, rgba(236,245,236,0.35) 1px, transparent 1px)',
+            backgroundSize: '14px 14px',
+          }}
+        />
+      )
+    case 'tile-light-hall':
+      return (
+        <div
+          className="h-full w-full"
+          style={{
+            backgroundColor: '#cfd3d6',
+            backgroundImage:
+              'linear-gradient(rgba(71,85,105,0.22) 1px, transparent 1px), linear-gradient(90deg, rgba(71,85,105,0.22) 1px, transparent 1px)',
+            backgroundSize: '20px 20px',
+          }}
+        />
+      )
+    case 'tile-mosaic':
+      return (
+        <div
+          className="h-full w-full"
+          style={{
+            backgroundColor: '#8b9eb2',
+            backgroundImage:
+              'radial-gradient(circle at 50% 50%, rgba(241,245,249,0.5) 2px, transparent 3px), repeating-conic-gradient(from 45deg, #4b5e76 0deg 90deg, #b6c4d4 90deg 180deg)',
+            backgroundSize: '18px 18px',
+          }}
+        />
+      )
+    case 'wood-closet':
+      return (
+        <div
+          className="h-full w-full"
+          style={{
+            backgroundColor: '#7a4f2d',
+            backgroundImage:
+              'repeating-linear-gradient(90deg, rgba(40,22,8,0.28) 0px, rgba(40,22,8,0.28) 1px, transparent 1px, transparent 11px)',
+          }}
+        />
+      )
+    case 'wood-office':
+      return (
+        <div
+          className="h-full w-full"
+          style={{
+            backgroundColor: '#5c3d29',
+            backgroundImage:
+              'repeating-linear-gradient(180deg, rgba(28,16,8,0.34) 0px, rgba(28,16,8,0.34) 1px, transparent 1px, transparent 12px)',
+          }}
+        />
+      )
+    case 'stair-up':
+    case 'stair-down':
+      return (
+        <div
+          className="relative h-full w-full border border-amber-950/60"
+          style={{
+            backgroundColor: '#4e2f1a',
+            backgroundImage:
+              style === 'stair-up'
+                ? 'repeating-linear-gradient(180deg, rgba(255,235,205,0.22) 0px, rgba(255,235,205,0.22) 2px, rgba(30,14,4,0.48) 2px, rgba(30,14,4,0.48) 8px)'
+                : 'repeating-linear-gradient(90deg, rgba(255,235,205,0.2) 0px, rgba(255,235,205,0.2) 2px, rgba(30,14,4,0.5) 2px, rgba(30,14,4,0.5) 8px)',
           }}
         />
       )
@@ -892,7 +1038,72 @@ function HighRiseExteriorLayer() {
   )
 }
 
-function RoomTile({ zone }: { zone: RoomZone }) {
+/** 2nd Story Ground Floor (A1 / B1): urban street perimeter + east walkway/lawn matching tabletop art. */
+function TwoStoryGroundExteriorLayer() {
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+      {/* Dark urban asphalt street perimeter */}
+      <div
+        className="absolute inset-0"
+        style={{
+          backgroundColor: '#3d4148',
+          backgroundImage:
+            'radial-gradient(rgba(255,255,255,0.04) 1px, transparent 1px), radial-gradient(rgba(0,0,0,0.16) 1px, transparent 1px)',
+          backgroundSize: '14px 14px, 20px 20px',
+          backgroundPosition: '0 0, 7px 9px',
+        }}
+      />
+      {/* East lawn & sidewalk strip (matches A1/B1 right side) */}
+      <div
+        className="absolute inset-y-0 right-0 w-[12.5%] border-l border-stone-500/70"
+        style={{
+          backgroundColor: '#567c3c',
+          backgroundImage:
+            'linear-gradient(90deg, #b8b6ad 0%, #b8b6ad 42%, #567c3c 42%, #4a6f33 100%)',
+        }}
+      />
+      {/* Subtle concrete sidewalk foundation around building */}
+      <div
+        className="absolute rounded-[2px] border border-stone-500/65 bg-stone-400/35"
+        style={{
+          left: '10.8%',
+          top: '14.2%',
+          width: '78.4%',
+          height: '71.6%',
+        }}
+      />
+      {/* Grounded drop shadow */}
+      <div
+        className="absolute bg-slate-950/40"
+        style={{ left: '12.5%', top: '16.67%', width: '75%', height: '66.67%' }}
+      />
+    </div>
+  )
+}
+
+/** 2nd Story Upper Floor (A2 / B2): cool slate-blue elevation surround matching tabletop art. */
+function TwoStoryUpperExteriorLayer() {
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+      <div
+        className="absolute inset-0"
+        style={{
+          backgroundColor: '#6f89a7',
+          backgroundImage:
+            'linear-gradient(135deg, rgba(226,238,252,0.16) 0%, rgba(30,48,72,0.28) 100%), linear-gradient(rgba(15,23,42,0.16) 1px, transparent 1px), linear-gradient(90deg, rgba(15,23,42,0.16) 1px, transparent 1px)',
+          backgroundSize: '100% 100%, 36px 36px, 36px 36px',
+        }}
+      />
+      {/* Subtle architectural elevation shadow around upper walls */}
+      <div
+        className="absolute bg-slate-950/45 shadow-2xl"
+        style={{ left: '12.5%', top: '16.67%', width: '75%', height: '66.67%' }}
+      />
+    </div>
+  )
+}
+
+function RoomTile({ zone, cols, rows }: { zone: RoomZone; cols: number; rows: number }) {
   const [failed, setFailed] = useState(false)
   const flipTransform =
     zone.flipX || zone.flipY
@@ -900,7 +1111,7 @@ function RoomTile({ zone }: { zone: RoomZone }) {
       : undefined
 
   return (
-    <div style={zoneBoxStyle(zone)} className="pointer-events-none absolute overflow-hidden">
+    <div style={zoneBoxStyle(zone, cols, rows)} className="pointer-events-none absolute overflow-hidden">
       {zone.src && !failed ? (
         <img
           src={zone.src}
@@ -919,18 +1130,23 @@ function RoomTile({ zone }: { zone: RoomZone }) {
 
 interface BoardRoomsLayerProps {
   mapId?: MapId
+  floor?: 0 | 1
 }
 
-export default function BoardRoomsLayer({ mapId = 'classic' }: BoardRoomsLayerProps) {
+export default function BoardRoomsLayer({ mapId = 'classic', floor = 0 }: BoardRoomsLayerProps) {
   const isBeach = mapId === 'beach'
   const isBrownstone = mapId === 'brownstone'
   const isHighRise = mapId === 'highrise'
-  const activeRooms = getRoomZonesForMap(mapId)
+  const isTwoStory = isTwoStoryMap(mapId)
+  const dims = getBoardDims(mapId)
+  const activeRooms = getRoomZonesForMap(mapId, floor)
 
   return (
     <div className="pointer-events-none absolute inset-0 z-0" aria-hidden="true">
       {/* Layer 0 & 0.5: Map-matched exterior perimeter */}
-      {isBeach ? (
+      {isTwoStory ? (
+        floor === 1 ? <TwoStoryUpperExteriorLayer /> : <TwoStoryGroundExteriorLayer />
+      ) : isBeach ? (
         <BeachExteriorLayer />
       ) : isBrownstone ? (
         <BrownstoneExteriorLayer />
@@ -943,7 +1159,7 @@ export default function BoardRoomsLayer({ mapId = 'classic' }: BoardRoomsLayerPr
       {/* Layer 1: Painted / textured top-down rooms softened slightly for token & hazard clarity */}
       <div className="absolute inset-0 brightness-[0.9] saturate-[0.88]">
         {activeRooms.map((zone) => (
-          <RoomTile key={`${mapId}-${zone.id}`} zone={zone} />
+          <RoomTile key={`${mapId}-${floor}-${zone.id}`} zone={zone} cols={dims.cols} rows={dims.rows} />
         ))}
       </div>
 
@@ -951,10 +1167,10 @@ export default function BoardRoomsLayer({ mapId = 'classic' }: BoardRoomsLayerPr
       <div
         className="pointer-events-none absolute"
         style={{
-          left: `${(1 / BOARD_COLS) * 100}%`,
-          top: `${(1 / BOARD_ROWS) * 100}%`,
-          width: `${(8 / BOARD_COLS) * 100}%`,
-          height: `${(6 / BOARD_ROWS) * 100}%`,
+          left: `${(1 / dims.cols) * 100}%`,
+          top: `${(1 / dims.rows) * 100}%`,
+          width: `${((dims.cols - 2) / dims.cols) * 100}%`,
+          height: `${((dims.rows - 2) / dims.rows) * 100}%`,
           background: isHighRise
             ? 'radial-gradient(ellipse at center, rgba(15,23,42,0.06) 0%, rgba(15,23,42,0.28) 100%)'
             : isBeach

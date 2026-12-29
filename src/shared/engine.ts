@@ -9,32 +9,44 @@ import {
   DEFAULT_RULESET,
   UNPLACED_VEHICLES,
   FIRST_EXPLOSION_CELLS,
+  fromFloorRowCol,
   getAmbulanceSpotConfig,
   getAvatarFromRole,
+  getBoardDims,
+  getCellFloor,
   getDifficultyConfig,
   getDriveApCost,
   getEngineSpotConfig,
   getEngineSpotsForMap,
   getRoleConfig,
   getRoleFromAvatar,
+  getStaircasePair,
   getVehicleTrackDistance,
   HIGHRISE_ELEVATOR_CELLS,
   INITIAL_FIRE_CELLS,
   INITIAL_POI_CELLS,
   isCellInQuadrant,
+  isStaircaseCell,
+  isTwoStoryMap,
   LOSE_DAMAGE,
   LOSE_LOST,
   MAP_LAYOUTS,
   mapDiceToQuadrantTarget,
   MAX_CAFS_COMMAND_AP,
   MAX_EVENT_LOG,
+  MAX_PORTABLE_LADDERS,
   MAX_SAVED_AP,
   MIN_MULTIPLAYER_PLAYERS,
   POI_REDIRECT_MAP,
   SPECIALIST_ROLES,
   STARTING_AP,
   TARGET_ACTIVE_POIS,
+  toFloorRowCol,
   TOTAL_THREAT_MARKERS,
+  TWO_STORY_COLS,
+  TWO_STORY_FLOOR_SIZE,
+  TWO_STORY_ROWS,
+  TWO_STORY_SIZE,
   VICTIM_DECK,
   VICTIM_LABELS,
   WIN_HAZMATS_ARSONIST,
@@ -87,38 +99,123 @@ const CARDINAL_DIRS = [
   { dr: 0, dc: 1 },
 ] as const
 
-export function toRowCol(loc: number): { row: number; col: number } {
+export function toRowCol(loc: number, mapId?: MapId): { row: number; col: number } {
+  if (isTwoStoryMap(mapId)) {
+    const pos = toFloorRowCol(mapId, loc)
+    return { row: pos.row, col: pos.col }
+  }
   return { row: Math.floor(loc / BOARD_COLS), col: loc % BOARD_COLS }
 }
 
-export function fromRowCol(row: number, col: number): number | null {
+export function fromRowCol(row: number, col: number, mapId?: MapId, floor: 0 | 1 = 0): number | null {
+  if (isTwoStoryMap(mapId)) {
+    return fromFloorRowCol(mapId, floor, row, col)
+  }
   if (row < 0 || row >= BOARD_ROWS || col < 0 || col >= BOARD_COLS) return null
   return row * BOARD_COLS + col
 }
 
-export function isInsideBuilding(loc: number): boolean {
+export function isInsideBuilding(loc: number, mapId?: MapId): boolean {
+  if (isTwoStoryMap(mapId)) {
+    if (loc < 0 || loc >= TWO_STORY_SIZE) return false
+    const { row, col } = toFloorRowCol(mapId, loc)
+    return row >= 1 && row <= TWO_STORY_ROWS - 2 && col >= 1 && col <= TWO_STORY_COLS - 2
+  }
   if (loc < 0 || loc >= BOARD_ROWS * BOARD_COLS) return false
   const { row, col } = toRowCol(loc)
   return row >= 1 && row <= BOARD_ROWS - 2 && col >= 1 && col <= BOARD_COLS - 2
 }
 
-export function isOutsideBuilding(loc: number): boolean {
-  if (loc < 0 || loc >= BOARD_ROWS * BOARD_COLS) return false
-  return !isInsideBuilding(loc)
+export function isOutsideBuilding(loc: number, mapId?: MapId): boolean {
+  const maxSize = isTwoStoryMap(mapId) ? TWO_STORY_SIZE : BOARD_ROWS * BOARD_COLS
+  if (loc < 0 || loc >= maxSize) return false
+  return !isInsideBuilding(loc, mapId)
 }
 
-export function isAdjacent(a: number, b: number): boolean {
-  if (a < 0 || b < 0 || a >= BOARD_ROWS * BOARD_COLS || b >= BOARD_ROWS * BOARD_COLS) {
+export function getLadderGroundCell(mapId: MapId | undefined, cell: number): number | null {
+  if (!isTwoStoryMap(mapId) || cell < 0 || cell >= TWO_STORY_SIZE) return null
+  return cell >= TWO_STORY_FLOOR_SIZE ? cell - TWO_STORY_FLOOR_SIZE : cell
+}
+
+export function hasPortableLadderAt(
+  state: Pick<RoomState, 'mapId' | 'ladders'>,
+  cell: number,
+): boolean {
+  const ground = getLadderGroundCell(state.mapId, cell)
+  if (ground === null) return false
+  return Boolean(state.ladders?.includes(ground))
+}
+
+export function isUpperLadderSegment(
+  state: Pick<RoomState, 'mapId' | 'ladders'>,
+  cell: number,
+): boolean {
+  return (
+    isTwoStoryMap(state.mapId) &&
+    getCellFloor(state.mapId, cell) === 1 &&
+    Boolean(state.ladders?.includes(cell - TWO_STORY_FLOOR_SIZE))
+  )
+}
+
+export function getPortableLadderPair(
+  state: Pick<RoomState, 'mapId' | 'ladders'>,
+  cell: number,
+): number | null {
+  if (!hasPortableLadderAt(state, cell)) return null
+  const floor = getCellFloor(state.mapId, cell)
+  return floor === 0 ? cell + TWO_STORY_FLOOR_SIZE : cell - TWO_STORY_FLOOR_SIZE
+}
+
+export function getAvailablePortableLadders(
+  state: Pick<RoomState, 'mapId' | 'ladders' | 'players'>,
+): number {
+  if (!isTwoStoryMap(state.mapId)) return 0
+  const erected = state.ladders?.length ?? 0
+  const carried = state.players.filter((p) => p.carryingLadder).length
+  return Math.max(0, MAX_PORTABLE_LADDERS - erected - carried)
+}
+
+export function isAdjacent(a: number, b: number, mapId?: MapId, ladders?: readonly number[]): boolean {
+  const maxSize = isTwoStoryMap(mapId) ? TWO_STORY_SIZE : BOARD_ROWS * BOARD_COLS
+  if (a < 0 || b < 0 || a >= maxSize || b >= maxSize) {
     return false
+  }
+  if (isTwoStoryMap(mapId)) {
+    if (getStaircasePair(mapId, a) === b) return true
+    if (ladders && ladders.length > 0 && Math.abs(a - b) === TWO_STORY_FLOOR_SIZE) {
+      const ground = Math.min(a, b)
+      if (ladders.includes(ground)) return true
+    }
+    const pa = toFloorRowCol(mapId, a)
+    const pb = toFloorRowCol(mapId, b)
+    if (pa.floor !== pb.floor) return false
+    return Math.abs(pa.row - pb.row) + Math.abs(pa.col - pb.col) === 1
   }
   const pa = toRowCol(a)
   const pb = toRowCol(b)
   return Math.abs(pa.row - pb.row) + Math.abs(pa.col - pb.col) === 1
 }
 
-export function getAdjacentCells(loc: number): number[] {
-  const { row, col } = toRowCol(loc)
+export function getAdjacentCells(loc: number, mapId?: MapId, ladders?: readonly number[]): number[] {
   const result: number[] = []
+  if (isTwoStoryMap(mapId)) {
+    if (loc < 0 || loc >= TWO_STORY_SIZE) return result
+    const { floor, row, col } = toFloorRowCol(mapId, loc)
+    for (const { dr, dc } of CARDINAL_DIRS) {
+      const next = fromFloorRowCol(mapId, floor, row + dr, col + dc)
+      if (next !== null) result.push(next)
+    }
+    const stairPair = getStaircasePair(mapId, loc)
+    if (stairPair !== null) result.push(stairPair)
+    if (ladders && ladders.length > 0) {
+      const ground = floor === 0 ? loc : loc - TWO_STORY_FLOOR_SIZE
+      if (ladders.includes(ground)) {
+        result.push(floor === 0 ? ground + TWO_STORY_FLOOR_SIZE : ground)
+      }
+    }
+    return result
+  }
+  const { row, col } = toRowCol(loc)
   for (const { dr, dc } of CARDINAL_DIRS) {
     const next = fromRowCol(row + dr, col + dc)
     if (next !== null) result.push(next)
@@ -171,16 +268,17 @@ export function getAllHighRiseEngineCells(): number[] {
 }
 
 export function hasFireOnOrAdjacent(
-  state: Pick<RoomState, 'hazards'>,
+  state: Pick<RoomState, 'hazards' | 'mapId'>,
   cell: number,
 ): boolean {
   if (state.hazards[cell] === 'fire') return true
-  return getAdjacentCells(cell).some((adj) => state.hazards[adj] === 'fire')
+  return getAdjacentCells(cell, state.mapId).some((adj) => state.hazards[adj] === 'fire')
 }
 
 export function isPassable(boundary: Boundary | undefined): boolean {
   if (!boundary) return true
   if (boundary.wallType === 'shared' || boundary.wallType === 'reinforced') return false
+  if (boundary.isWindow) return boundary.status === 1 || boundary.status === 2
   if (boundary.kind === 'door') return boundary.status === 1 || boundary.status === 2
   return boundary.status === 2
 }
@@ -202,9 +300,28 @@ export function findClosestAmbulance(
   loc: number,
   state?: Pick<RoomState, 'ruleset' | 'vehicles' | 'mapId'>,
 ): number {
-  if (state && state.mapId === 'highrise') {
-    const spotId = state.vehicles.engineSpot ?? 'eng_br'
+  const mapId = state?.mapId
+  if (mapId === 'highrise') {
+    const spotId = state?.vehicles.engineSpot ?? 'eng_br'
     return getEngineSpotConfig(spotId, 'highrise').cells[0]
+  }
+  if (isTwoStoryMap(mapId)) {
+    const cells =
+      state && state.ruleset === 'experienced' && state.vehicles.ambulanceSpot
+        ? getAmbulanceSpotConfig(state.vehicles.ambulanceSpot, mapId).cells
+        : [2, 3, 6, 24, 32]
+    const p = toFloorRowCol(mapId, Math.max(0, Math.min(TWO_STORY_SIZE - 1, loc)))
+    let best: number = cells[0]
+    let bestDist = Infinity
+    for (const amb of cells) {
+      const pa = toFloorRowCol(mapId, amb)
+      const dist = Math.abs(p.row - pa.row) + Math.abs(p.col - pa.col)
+      if (dist < bestDist) {
+        bestDist = dist
+        best = amb
+      }
+    }
+    return best
   }
   const cells =
     state && state.ruleset === 'experienced' && state.vehicles.ambulanceSpot
@@ -229,7 +346,8 @@ export function isInAmbulanceBay(
   cell: number,
 ): boolean {
   if (state.mapId === 'highrise') return false
-  if (state.ruleset !== 'experienced') return isOutsideBuilding(cell)
+  if (isTwoStoryMap(state.mapId) && getCellFloor(state.mapId, cell) !== 0) return false
+  if (state.ruleset !== 'experienced') return isOutsideBuilding(cell, state.mapId)
   if (!state.vehicles.ambulanceSpot) return false
   return getAmbulanceSpotConfig(state.vehicles.ambulanceSpot, state.mapId).cells.includes(cell)
 }
@@ -239,11 +357,22 @@ export function isInEngineBay(
   cell: number,
 ): boolean {
   if (state.ruleset !== 'experienced' || !state.vehicles.engineSpot) return false
+  if (isTwoStoryMap(state.mapId) && getCellFloor(state.mapId, cell) !== 0) return false
   return getEngineSpotConfig(state.vehicles.engineSpot, state.mapId).cells.includes(cell)
 }
 
 export function getInteriorCells(mapId?: MapId): number[] {
   const cells: number[] = []
+  if (isTwoStoryMap(mapId)) {
+    for (let floor: 0 | 1 = 0; floor <= 1; floor++) {
+      for (let row = 1; row <= TWO_STORY_ROWS - 2; row++) {
+        for (let col = 1; col <= TWO_STORY_COLS - 2; col++) {
+          cells.push(floor * TWO_STORY_FLOOR_SIZE + row * TWO_STORY_COLS + col)
+        }
+      }
+    }
+    return cells
+  }
   for (let row = 1; row <= BOARD_ROWS - 2; row++) {
     for (let col = 1; col <= BOARD_COLS - 2; col++) {
       const cell = row * BOARD_COLS + col
@@ -259,42 +388,46 @@ function makeBoundary(
   b: number,
   kind: BoundaryKind,
   status: BoundaryStatus,
-  extra?: { wallType?: WallGrade; isElevatorDoor?: boolean },
+  extra?: { wallType?: WallGrade; isElevatorDoor?: boolean; isWindow?: boolean },
 ): Boundary {
   const min = Math.min(a, b)
   const max = Math.max(a, b)
   const bnd: Boundary = { key: `${min},${max}`, a: min, b: max, kind, status }
   if (extra?.wallType) bnd.wallType = extra.wallType
   if (extra?.isElevatorDoor) bnd.isElevatorDoor = true
+  if (extra?.isWindow) bnd.isWindow = true
   return bnd
 }
 
 export function createInitialBoundaries(mapId: MapId = DEFAULT_MAP_ID): Record<string, Boundary> {
   const layout = MAP_LAYOUTS[mapId] ?? MAP_LAYOUTS[DEFAULT_MAP_ID]
+  const cols = getBoardDims(mapId).cols
   const boundaries: Record<string, Boundary> = {}
   const add = (
     a: number,
     b: number,
     kind: BoundaryKind,
     status: BoundaryStatus,
-    extra?: { wallType?: WallGrade; isElevatorDoor?: boolean },
+    extra?: { wallType?: WallGrade; isElevatorDoor?: boolean; isWindow?: boolean },
   ) => {
     const bnd = makeBoundary(a, b, kind, status, extra)
     boundaries[bnd.key] = bnd
   }
 
-  for (const cell of layout.southWalls) add(cell, cell + BOARD_COLS, 'wall', 0)
+  for (const cell of layout.southWalls) add(cell, cell + cols, 'wall', 0)
   for (const cell of layout.eastWalls) add(cell, cell + 1, 'wall', 0)
-  for (const cell of layout.southSharedWalls ?? []) add(cell, cell + BOARD_COLS, 'wall', 0, { wallType: 'shared' })
-  for (const cell of layout.southLightWalls ?? []) add(cell, cell + BOARD_COLS, 'wall', 0, { wallType: 'light' })
+  for (const cell of layout.southSharedWalls ?? []) add(cell, cell + cols, 'wall', 0, { wallType: 'shared' })
+  for (const cell of layout.southLightWalls ?? []) add(cell, cell + cols, 'wall', 0, { wallType: 'light' })
   for (const cell of layout.eastLightWalls ?? []) add(cell, cell + 1, 'wall', 0, { wallType: 'light' })
-  for (const cell of layout.southReinforcedWalls ?? []) add(cell, cell + BOARD_COLS, 'wall', 0, { wallType: 'reinforced' })
+  for (const cell of layout.southReinforcedWalls ?? []) add(cell, cell + cols, 'wall', 0, { wallType: 'reinforced' })
   for (const cell of layout.eastReinforcedWalls ?? []) add(cell, cell + 1, 'wall', 0, { wallType: 'reinforced' })
-  for (const cell of layout.southClosedDoors) add(cell, cell + BOARD_COLS, 'door', 0)
+  for (const cell of layout.southClosedDoors) add(cell, cell + cols, 'door', 0)
   for (const cell of layout.eastClosedDoors) add(cell, cell + 1, 'door', 0)
   for (const cell of layout.eastElevatorDoors ?? []) add(cell, cell + 1, 'door', 0, { isElevatorDoor: true })
-  for (const cell of layout.southOpenDoors) add(cell, cell + BOARD_COLS, 'door', 1)
+  for (const cell of layout.southOpenDoors) add(cell, cell + cols, 'door', 1)
   for (const cell of layout.eastOpenDoors) add(cell, cell + 1, 'door', 1)
+  for (const cell of layout.southWindows ?? []) add(cell, cell + cols, 'wall', 0, { isWindow: true })
+  for (const cell of layout.eastWindows ?? []) add(cell, cell + 1, 'wall', 0, { isWindow: true })
 
   return boundaries
 }
@@ -310,15 +443,27 @@ export function shuffleArray<T>(items: readonly T[], rng: RngFn = Math.random): 
   return arr
 }
 
-function createInitialVictims(rng: RngFn): Victim[] {
+function createInitialVictims(rng: RngFn, mapId?: MapId): Victim[] {
   const shuffled = shuffleArray<VictimKind>(VICTIM_DECK, rng)
+  const useTwoStory = isTwoStoryMap(mapId)
   return shuffled.map((kind, id) => {
-    if (id < INITIAL_POI_CELLS.length) {
+    if (!useTwoStory && id < INITIAL_POI_CELLS.length) {
       return {
         id,
         kind,
         status: 'unrevealed',
         location: INITIAL_POI_CELLS[id],
+        carriedBy: null,
+        ledBy: null,
+        treated: false,
+      }
+    }
+    if (useTwoStory && id < TARGET_ACTIVE_POIS) {
+      return {
+        id,
+        kind,
+        status: 'unrevealed',
+        location: null,
         carriedBy: null,
         ledBy: null,
         treated: false,
@@ -389,6 +534,7 @@ export function initializePlayerForRuleset(player: Player, ruleset: Ruleset): Pl
       carriedVictimId: null,
       ledVictimId: null,
       carriedHazmat: false,
+      carryingLadder: false,
       inLobby: false,
       knockedDown: false,
       knockedDownTreated: false,
@@ -406,6 +552,7 @@ export function initializePlayerForRuleset(player: Player, ruleset: Ruleset): Pl
     carriedVictimId: null,
     ledVictimId: null,
     carriedHazmat: false,
+    carryingLadder: false,
     inLobby: false,
     knockedDown: false,
     knockedDownTreated: false,
@@ -524,7 +671,7 @@ function removeExteriorFire(state: RoomState): number {
   let removed = 0
   for (const key of Object.keys(state.hazards)) {
     const cell = Number(key)
-    if (isOutsideBuilding(cell) && state.hazards[cell] === 'fire') {
+    if (isOutsideBuilding(cell, state.mapId) && state.hazards[cell] === 'fire') {
       delete state.hazards[cell]
       removed++
     }
@@ -555,7 +702,33 @@ function assignRandomRolesForLoneEngine(players: Player[], rng: RngFn): Player[]
   })
 }
 
-export function getExteriorEdgeLabel(cell: number): string {
+export function getExteriorEdgeLabel(cell: number, mapId?: MapId): string {
+  if (isTwoStoryMap(mapId)) {
+    const { floor, row, col } = toFloorRowCol(mapId, cell)
+    const prefix = mapId === 'villa' ? (floor === 0 ? 'A1' : 'A2') : (floor === 0 ? 'B1' : 'B2')
+    const isNorth = row === 0
+    const isSouth = row === TWO_STORY_ROWS - 1
+    const isWest = col === 0
+    const isEast = col === TWO_STORY_COLS - 1
+    const edge = isNorth && isWest
+      ? 'NW corner'
+      : isNorth && isEast
+        ? 'NE corner'
+        : isSouth && isWest
+          ? 'SW corner'
+          : isSouth && isEast
+            ? 'SE corner'
+            : isNorth
+              ? 'north edge'
+              : isSouth
+                ? 'south edge'
+                : isWest
+                  ? 'west edge'
+                  : isEast
+                    ? 'east edge'
+                    : 'outside'
+    return `${prefix} ${edge}`
+  }
   const { row, col } = toRowCol(cell)
   const isNorth = row === 0
   const isSouth = row === BOARD_ROWS - 1
@@ -572,14 +745,30 @@ export function getExteriorEdgeLabel(cell: number): string {
   return 'outside'
 }
 
-export function formatCellCoords(cell: number): string {
-  if (!isInsideBuilding(cell)) return getExteriorEdgeLabel(cell)
+export function getFloorBoardCode(mapId: MapId | undefined, floor: 0 | 1): string {
+  return mapId === 'villa' ? (floor === 0 ? 'A1' : 'A2') : (floor === 0 ? 'B1' : 'B2')
+}
+
+export function formatCellCoords(cell: number, mapId?: MapId): string {
+  if (!isInsideBuilding(cell, mapId)) return getExteriorEdgeLabel(cell, mapId)
+  if (isTwoStoryMap(mapId)) {
+    const { floor, row, col } = toFloorRowCol(mapId, cell)
+    const board = getFloorBoardCode(mapId, floor)
+    const dieRow = floor === 1 ? row + 4 : row
+    return `${board} Row ${dieRow}, Col ${col}`
+  }
   const { row, col } = toRowCol(cell)
   return `Row ${row}, Col ${col}`
 }
 
-export function formatCellShort(cell: number): string {
-  if (!isInsideBuilding(cell)) return 'outside'
+export function formatCellShort(cell: number, mapId?: MapId): string {
+  if (!isInsideBuilding(cell, mapId)) return isTwoStoryMap(mapId) ? (getCellFloor(mapId, cell) === 1 ? '2F out' : '1F out') : 'outside'
+  if (isTwoStoryMap(mapId)) {
+    const { floor, row, col } = toFloorRowCol(mapId, cell)
+    const board = mapId === 'villa' ? (floor === 0 ? 'A1' : 'A2') : (floor === 0 ? 'B1' : 'B2')
+    const dieRow = floor === 1 ? row + 4 : row
+    return `${board}(${dieRow},${col})`
+  }
   const { row, col } = toRowCol(cell)
   return `(${row},${col})`
 }
@@ -641,12 +830,85 @@ function recordFamilySetupSteps(state: RoomState, recorder: ResolutionRecorder):
     recorder.push(state, {
       phase: 'setup_poi',
       title: 'Setup · POIs',
-      narration: `Placed ${poiCells.length} starting Points of Interest (${poiCells.map(formatCellCoords).join('; ')}).`,
+      narration: `Placed ${poiCells.length} starting Points of Interest (${poiCells.map((c) => formatCellCoords(c, state.mapId)).join('; ')}).`,
       severity: 'info',
       focusCells: poiCells,
       soundCue: 'pickup',
     })
   }
+}
+
+function setupTwoStoryFamilyHazards(state: RoomState, rng: RngFn, recorder?: ResolutionRecorder): void {
+  // 2nd Story PDF p.4 Family Setup:
+  // 1. Roll and resolve 3 Explosions without placing any Damage Markers
+  // 2. Roll and place 3 starting POIs (max 2 per floor)
+  state.hazards = {}
+  state.hotSpots = []
+  state.hotSpotCap = 0
+  state.hotSpotReserve = 0
+  state.hazmatCells = []
+  state.ladders = []
+  const interior = getInteriorCells(state.mapId)
+  const blastFloors: number[] = []
+
+  for (let i = 0; i < 3; i++) {
+    let chosen: number | null = null
+    for (let attempt = 0; attempt < 48; attempt++) {
+      const candidate = interior[Math.floor(rng() * interior.length)]
+      if (state.hazards[candidate] === 'fire') continue
+      if (i === 1 && blastFloors.length === 1 && getCellFloor(state.mapId, candidate) === blastFloors[0] && attempt < 24) {
+        continue
+      }
+      chosen = candidate
+      break
+    }
+    if (chosen === null) chosen = interior.find((c) => state.hazards[c] !== 'fire') ?? interior[0]
+    blastFloors.push(getCellFloor(state.mapId, chosen))
+    state.hazards[chosen] = 'fire'
+    resolveExplosion(state, chosen, undefined, recorder, {
+      phase: 'setup_explosion',
+      title: `Setup · Blast ${i + 1}`,
+      narrationPrefix: `Initial explosion #${i + 1} (no wall damage)`,
+      noWallDamage: true,
+    })
+  }
+  removeExteriorFire(state)
+
+  // Place 3 starting POIs (max 2 per floor)
+  const placedPoiCells = new Set<number>()
+  const floorPoiCount: [number, number] = [0, 0]
+  for (const victim of state.victims) {
+    if (victim.status !== 'unrevealed') continue
+    let chosen: number | null = null
+    for (let attempt = 0; attempt < 48; attempt++) {
+      const candidate = interior[Math.floor(rng() * interior.length)]
+      const fl = getCellFloor(state.mapId, candidate)
+      if (state.hazards[candidate] !== 'fire' && !placedPoiCells.has(candidate) && floorPoiCount[fl] < 2) {
+        chosen = candidate
+        break
+      }
+    }
+    if (chosen === null) {
+      chosen = interior.find((c) => state.hazards[c] !== 'fire' && !placedPoiCells.has(c)) ?? null
+    }
+    if (chosen !== null) {
+      victim.location = chosen
+      placedPoiCells.add(chosen)
+      floorPoiCount[getCellFloor(state.mapId, chosen)] += 1
+    }
+  }
+  if (placedPoiCells.size > 0 && recorder) {
+    const poiList = Array.from(placedPoiCells)
+    recorder.push(state, {
+      phase: 'setup_poi',
+      title: 'Setup · POIs',
+      narration: `Placed ${poiList.length} starting Points of Interest (${poiList.map((c) => formatCellCoords(c, state.mapId)).join('; ')}).`,
+      severity: 'info',
+      focusCells: poiList,
+      soundCue: 'pickup',
+    })
+  }
+  state.lastExplosionCell = null
 }
 
 function setupExperiencedHazards(state: RoomState, rng: RngFn, recorder?: ResolutionRecorder): void {
@@ -657,12 +919,14 @@ function setupExperiencedHazards(state: RoomState, rng: RngFn, recorder?: Resolu
   const isOvertakingArsonist = hasScenario(state, 'overtaking_arsonist')
   const isOriginalHero = hasScenario(state, 'original_hero')
   const isHR = state.mapId === 'highrise'
+  const is2S = isTwoStoryMap(state.mapId)
 
   state.hazards = {}
   state.hotSpots = []
   state.hotSpotReserve = isSaveStructure ? 0 : cfg.hotSpotReserve
   state.hazmatCells = []
   state.destroyedElevators = []
+  state.ladders = []
   state.hazmatsRetrieved = 0
   state.clearedHotSpots = 0
 
@@ -670,6 +934,9 @@ function setupExperiencedHazards(state: RoomState, rng: RngFn, recorder?: Resolu
   const canSpawnAt = (c: number) => interior.includes(c) && !isElevatorCell(state.mapId, c)
 
   const rollFirst = (): number => {
+    if (is2S) {
+      return interior[Math.floor(rng() * interior.length)]
+    }
     if (isHR) {
       for (let i = 0; i < 24; i++) {
         const cand = rollRedDie(rng) * BOARD_COLS + 2
@@ -682,6 +949,7 @@ function setupExperiencedHazards(state: RoomState, rng: RngFn, recorder?: Resolu
 
   // Step 4: First Explosion
   const firstCell = rollFirst()
+  const firstFloor = getCellFloor(state.mapId, firstCell)
   state.hazards[firstCell] = 'fire'
   if (!isSaveStructure) state.hotSpots.push(firstCell)
   resolveExplosion(state, firstCell, undefined, recorder, {
@@ -690,12 +958,21 @@ function setupExperiencedHazards(state: RoomState, rng: RngFn, recorder?: Resolu
     narrationPrefix: 'Initial explosion #1',
   })
 
-  // Step 5: Second Explosion
+  // Step 5: Second Explosion (on 2nd Story, guarantee at least 1 initial explosion per floor)
   let lastBlack = 1
   for (let attempt = 0; attempt < 48; attempt++) {
-    const r = rollRedDie(rng)
-    const b = isHR ? 7 : rollBlackDie(rng)
-    const candidate = r * BOARD_COLS + b
+    let candidate: number
+    let b = 1
+    if (is2S) {
+      const targetFloor: 0 | 1 = firstFloor === 0 ? 1 : 0
+      const floorPool = interior.filter((c) => getCellFloor(state.mapId, c) === targetFloor && state.hazards[c] !== 'fire')
+      if (floorPool.length === 0) break
+      candidate = floorPool[Math.floor(rng() * floorPool.length)]
+    } else {
+      const r = rollRedDie(rng)
+      b = isHR ? 7 : rollBlackDie(rng)
+      candidate = r * BOARD_COLS + b
+    }
     if (canSpawnAt(candidate) && state.hazards[candidate] !== 'fire') {
       lastBlack = b
       state.hazards[candidate] = 'fire'
@@ -713,9 +990,11 @@ function setupExperiencedHazards(state: RoomState, rng: RngFn, recorder?: Resolu
   if (cfg.startExplosions >= 3) {
     const flippedBlack = 9 - lastBlack
     for (let attempt = 0; attempt < 48; attempt++) {
-      const candidate = isHR
-        ? 5 * BOARD_COLS + rollBlackDie(rng)
-        : rollRedDie(rng) * BOARD_COLS + flippedBlack
+      const candidate = is2S
+        ? interior[Math.floor(rng() * interior.length)]
+        : isHR
+          ? 5 * BOARD_COLS + rollBlackDie(rng)
+          : rollRedDie(rng) * BOARD_COLS + flippedBlack
       if (canSpawnAt(candidate) && state.hazards[candidate] !== 'fire') {
         state.hazards[candidate] = 'fire'
         if (!isSaveStructure) state.hotSpots.push(candidate)
@@ -732,9 +1011,11 @@ function setupExperiencedHazards(state: RoomState, rng: RngFn, recorder?: Resolu
   // Step 7: Heroic 4th Explosion
   if (cfg.startExplosions >= 4) {
     for (let attempt = 0; attempt < 48; attempt++) {
-      const candidate = isHR
-        ? 1 * BOARD_COLS + rollBlackDie(rng)
-        : rollRedDie(rng) * BOARD_COLS + rollBlackDie(rng)
+      const candidate = is2S
+        ? interior[Math.floor(rng() * interior.length)]
+        : isHR
+          ? 1 * BOARD_COLS + rollBlackDie(rng)
+          : rollRedDie(rng) * BOARD_COLS + rollBlackDie(rng)
       if (canSpawnAt(candidate) && state.hazards[candidate] !== 'fire') {
         state.hazards[candidate] = 'fire'
         if (!isSaveStructure) state.hotSpots.push(candidate)
@@ -751,7 +1032,7 @@ function setupExperiencedHazards(state: RoomState, rng: RngFn, recorder?: Resolu
   // Remove any exterior fire generated by setup explosions & guard against instant collapse
   const exteriorBefore = Object.keys(state.hazards)
     .map(Number)
-    .filter((c) => isOutsideBuilding(c) && state.hazards[c] === 'fire')
+    .filter((c) => isOutsideBuilding(c, state.mapId) && state.hazards[c] === 'fire')
   removeExteriorFire(state)
   const dmgWalls = Object.values(state.boundaries).filter((b) => b.kind === 'wall' && b.status > 0)
   let totalDamage = countWallDamage(state)
@@ -805,7 +1086,7 @@ function setupExperiencedHazards(state: RoomState, rng: RngFn, recorder?: Resolu
     })
   }
 
-  // Step 9: Starting POIs (skipped in Save the Structure)
+  // Step 9: Starting POIs (skipped in Save the Structure; 2nd Story caps at <= 2 POIs per floor)
   if (isSaveStructure) {
     for (const victim of state.victims) {
       victim.status = 'hidden'
@@ -813,23 +1094,32 @@ function setupExperiencedHazards(state: RoomState, rng: RngFn, recorder?: Resolu
     }
   } else {
     const placedPoiCells = new Set<number>()
+    const floorPoiCount: [number, number] = [0, 0]
     for (const victim of state.victims) {
       if (victim.status !== 'unrevealed') continue
       let chosen: number | null = null
-      for (let attempt = 0; attempt < 32; attempt++) {
+      for (let attempt = 0; attempt < 48; attempt++) {
         const candidate = interior[Math.floor(rng() * interior.length)]
-        if (state.hazards[candidate] !== 'fire' && !placedPoiCells.has(candidate)) {
+        const fl = getCellFloor(state.mapId, candidate)
+        if (
+          state.hazards[candidate] !== 'fire' &&
+          !placedPoiCells.has(candidate) &&
+          (!is2S || floorPoiCount[fl] < 2)
+        ) {
           chosen = candidate
           break
         }
       }
       if (chosen === null) {
-        const fallback = interior.filter((c) => state.hazards[c] !== 'fire' && !placedPoiCells.has(c))
+        const fallback = interior.filter(
+          (c) => state.hazards[c] !== 'fire' && !placedPoiCells.has(c) && (!is2S || floorPoiCount[getCellFloor(state.mapId, c)] < 2),
+        )
         if (fallback.length > 0) chosen = fallback[0]
       }
       if (chosen !== null) {
         victim.location = chosen
         placedPoiCells.add(chosen)
+        floorPoiCount[getCellFloor(state.mapId, chosen)] += 1
       }
     }
     if (placedPoiCells.size > 0 && recorder) {
@@ -837,7 +1127,7 @@ function setupExperiencedHazards(state: RoomState, rng: RngFn, recorder?: Resolu
       recorder.push(state, {
         phase: 'setup_poi',
         title: 'Setup · POIs',
-        narration: `Placed ${poiList.length} starting Points of Interest (${poiList.map(formatCellCoords).join('; ')}).`,
+        narration: `Placed ${poiList.length} starting Points of Interest (${poiList.map((c) => formatCellCoords(c, state.mapId)).join('; ')}).`,
         severity: 'info',
         focusCells: poiList,
         soundCue: 'pickup',
@@ -932,14 +1222,15 @@ export function createInitialRoomState(
     revision: 1,
     players: initializedPlayers,
     boundaries: createInitialBoundaries(mapId),
-    hazards: ruleset === 'experienced' ? {} : createInitialHazards(),
+    hazards: ruleset === 'experienced' || isTwoStoryMap(mapId) ? {} : createInitialHazards(),
     hotSpots: [],
     hotSpotCap: ruleset === 'experienced' ? diffCfg.hotSpotCap : 0,
     hotSpotReserve: ruleset === 'experienced' ? diffCfg.hotSpotReserve : 0,
     hazmatCells: [],
+    ladders: [],
     vehicles: vehicles ? { ...vehicles } : { ...UNPLACED_VEHICLES },
     pendingDeckGun: null,
-    victims: createInitialVictims(rng),
+    victims: createInitialVictims(rng, mapId),
     currentPlayerIndex: 0,
     turnNumber: 1,
     turnActionTaken: false,
@@ -973,6 +1264,12 @@ export function createInitialRoomState(
       'info',
       { turnNumber: 0, category: 'team' },
     )
+  } else if (isTwoStoryMap(mapId)) {
+    setupTwoStoryFamilyHazards(state, rng, setupRecorder)
+    pushEvent(state, '2nd Story initialized (3 damage-free blasts, 3 POIs). Place firefighters on the Ground Floor exterior to begin.', 'info', {
+      turnNumber: 0,
+      category: 'team',
+    })
   } else {
     recordFamilySetupSteps(state, setupRecorder)
     pushEvent(state, 'Board initialized. Place firefighters outside the building to begin.', 'info', {
@@ -991,7 +1288,8 @@ export function rebuildBoardForSettings(state: RoomState, rng: RngFn = Math.rand
     state.difficulty = 'heroic'
   }
   state.boundaries = createInitialBoundaries(state.mapId)
-  state.victims = createInitialVictims(rng)
+  state.victims = createInitialVictims(rng, state.mapId)
+  state.ladders = []
   state.vehicles = { ...UNPLACED_VEHICLES }
   state.pendingDeckGun = null
   state.turnActionTaken = false
@@ -1010,6 +1308,8 @@ export function rebuildBoardForSettings(state: RoomState, rng: RngFn = Math.rand
   const setupRecorder = createResolutionRecorder('setup', 0)
   if (state.ruleset === 'experienced') {
     setupExperiencedHazards(state, rng, setupRecorder)
+  } else if (isTwoStoryMap(state.mapId)) {
+    setupTwoStoryFamilyHazards(state, rng, setupRecorder)
   } else {
     state.hazards = createInitialHazards()
     state.hotSpots = []
@@ -1087,7 +1387,8 @@ export function countWallDamage(state: Pick<RoomState, 'boundaries'>): number {
 export function isValidStartingCell(loc: number, mapId?: MapId): boolean {
   if (isRestrictedCell(mapId, loc)) return false
   if (mapId === 'highrise' && isElevatorCell(mapId, loc)) return true
-  return isOutsideBuilding(loc)
+  if (isTwoStoryMap(mapId)) return getCellFloor(mapId, loc) === 0 && isOutsideBuilding(loc, mapId)
+  return isOutsideBuilding(loc, mapId)
 }
 
 export function getClearHotSpotBlockReason(state: RoomState, player: Player): string | null {
@@ -1200,13 +1501,89 @@ export function canTreatKnockedDownPlayer(
   return actor.ap >= AP_COSTS.treatPlayer
 }
 
+export function getPortableLadderBlockReasons(state: RoomState, player: Player): {
+  pickup: string | null
+  erect: string | null
+  collapse: string | null
+} {
+  if (!isTwoStoryMap(state.mapId)) {
+    return {
+      pickup: 'Portable ladders are only used on 2nd Story maps.',
+      erect: 'Portable ladders are only used on 2nd Story maps.',
+      collapse: 'Portable ladders are only used on 2nd Story maps.',
+    }
+  }
+  const available = getAvailablePortableLadders(state)
+  const pickup =
+    player.location === -1 || !isInEngineBay(state, player.location)
+      ? 'Stand on the Fire Engine bay to pick up a portable ladder.'
+      : player.carryingLadder
+        ? 'You are already carrying a portable ladder.'
+        : player.carriedVictimId !== null || player.carriedHazmat
+          ? 'Put down what you are carrying before picking up a ladder.'
+          : available <= 0
+            ? 'All 4 portable ladders are already in use.'
+            : null
+  const onGroundExterior =
+    player.location !== -1 &&
+    getCellFloor(state.mapId, player.location) === 0 &&
+    isOutsideBuilding(player.location, state.mapId)
+  const hasHere = onGroundExterior && hasPortableLadderAt(state, player.location)
+  const erect = !player.carryingLadder
+    ? 'Pick up a portable ladder from the Fire Engine first.'
+    : !onGroundExterior
+      ? 'Erect ladders only on an exterior Ground Floor space.'
+      : hasHere
+        ? 'A ladder is already erected here.'
+        : player.ap < AP_COSTS.erectLadder
+          ? `Need ${AP_COSTS.erectLadder} AP to erect a ladder.`
+          : null
+  const upperOccupied =
+    hasHere &&
+    state.players.some((p) => p.location === player.location + TWO_STORY_FLOOR_SIZE)
+  const collapse = !hasHere
+    ? 'Stand at the base of an erected ladder to collapse it.'
+    : player.carryingLadder || player.carriedVictimId !== null || player.carriedHazmat
+      ? 'Hands must be free to collapse a ladder.'
+      : upperOccupied
+        ? 'Wait for the firefighter on the upper ladder segment to move off first.'
+        : player.ap < AP_COSTS.collapseLadder
+          ? `Need ${AP_COSTS.collapseLadder} AP to collapse a ladder.`
+          : null
+  return { pickup, erect, collapse }
+}
+
+export function getPortableClimbCost(_state: Pick<RoomState, 'ruleset' | 'victims'>, player: Player): number {
+  if (player.carriedHazmat || player.carriedVictimId !== null || (player.ledVictimId ?? null) !== null) {
+    return AP_COSTS.climbLadderCarrying
+  }
+  return AP_COSTS.climbLadder
+}
+
 export function isLegalMoveCell(state: RoomState, player: Player, targetLoc: number): boolean {
   if (state.phase !== 'playing') return false
   if (player.knockedDown) return false
   if (player.location === -1) return isValidStartingCell(targetLoc, state.mapId)
   if (targetLoc === player.location) return false
   if (isRestrictedCell(state.mapId, targetLoc)) return false
-  if (!isAdjacent(player.location, targetLoc)) return false
+  if (!isAdjacent(player.location, targetLoc, state.mapId, state.ladders)) return false
+
+  const isLadderClimb =
+    isTwoStoryMap(state.mapId) &&
+    Math.abs(player.location - targetLoc) === TWO_STORY_FLOOR_SIZE &&
+    hasPortableLadderAt(state, player.location)
+
+  if (isLadderClimb) {
+    // PDF p.4: cannot enter an Upper Ladder Segment already occupied by another firefighter
+    if (
+      getCellFloor(state.mapId, targetLoc) === 1 &&
+      state.players.some((p) => p.id !== player.id && p.location === targetLoc)
+    ) {
+      return false
+    }
+    const climbCost = getPortableClimbCost(state, player)
+    return getMoveBudget(state, player) >= climbCost
+  }
 
   const boundary = getBoundary(state, player.location, targetLoc)
   if (!isPassable(boundary)) return false
@@ -1249,7 +1626,7 @@ export function canExtinguishCell(state: RoomState, player: Player, targetLoc: n
   const hazard = state.hazards[targetLoc]
   if (!hazard) return false
   if (targetLoc !== player.location) {
-    if (!isAdjacent(player.location, targetLoc)) return false
+    if (!isAdjacent(player.location, targetLoc, state.mapId)) return false
     if (!isPassable(getBoundary(state, player.location, targetLoc))) return false
   }
   const costs = getExtinguishCosts(state, player)
@@ -1259,14 +1636,14 @@ export function canExtinguishCell(state: RoomState, player: Player, targetLoc: n
 export function canToggleDoor(state: RoomState, player: Player, key: string): boolean {
   if (state.phase !== 'playing' || player.location === -1 || player.knockedDown) return false
   const bnd = state.boundaries[key]
-  if (!bnd || bnd.kind !== 'door' || bnd.status === 2) return false
+  if (!bnd || (bnd.kind !== 'door' && !bnd.isWindow) || bnd.status === 2) return false
   if (bnd.isElevatorDoor) {
     if (isElevatorDestroyed(state, bnd.a) || isElevatorDestroyed(state, bnd.b)) return false
     if (!isBoundaryAdjacentToCell(bnd, player.location)) return false
     return player.ap >= AP_COSTS.elevatorDoor
   }
   if (!isBoundaryAdjacentToCell(bnd, player.location)) return false
-  return player.ap >= AP_COSTS.toggleDoor
+  return player.ap >= (bnd.isWindow ? AP_COSTS.windowToggle : AP_COSTS.toggleDoor)
 }
 
 export function canDamageWall(state: RoomState, player: Player, key: string): boolean {
@@ -1284,13 +1661,18 @@ export function canDamageWall(state: RoomState, player: Player, key: string): bo
  * quadrant boundaries and reach exterior border cells via open doors or destroyed walls.
  */
 export function getDeckGunSplashCells(
-  state: Pick<RoomState, 'boundaries'>,
+  state: Pick<RoomState, 'boundaries' | 'mapId'>,
   targetCell: number,
 ): number[] {
   const splash: number[] = []
-  for (const adj of getAdjacentCells(targetCell)) {
+  for (const adj of getAdjacentCells(targetCell, state.mapId)) {
     const bnd = state.boundaries[boundaryKey(targetCell, adj)]
-    if (!bnd || (bnd.kind === 'door' && bnd.status >= 1) || (bnd.kind === 'wall' && bnd.status === 2 && bnd.wallType !== 'shared' && bnd.wallType !== 'reinforced')) {
+    if (
+      !bnd ||
+      (bnd.kind === 'door' && bnd.status >= 1) ||
+      (bnd.isWindow && bnd.status >= 1) ||
+      (bnd.kind === 'wall' && bnd.status === 2 && bnd.wallType !== 'shared' && bnd.wallType !== 'reinforced')
+    ) {
       splash.push(adj)
     }
   }
@@ -1319,7 +1701,7 @@ export function getDeckGunBlockReason(state: RoomState, player: Player): string 
   }
   const eng = getEngineSpotConfig(state.vehicles.engineSpot, state.mapId)
   const blockingCrew = state.players.filter(
-    (p) => p.location !== -1 && isCellInQuadrant(p.location, eng.quadrant),
+    (p) => p.location !== -1 && isCellInQuadrant(p.location, eng.quadrant, state.mapId),
   )
   if (blockingCrew.length > 0) {
     const names = blockingCrew.map((p) => p.name)
@@ -1405,6 +1787,16 @@ export function resolvePoiRedirect(
   for (const p of state.players) {
     if (p.location !== -1) occupiedByPlayer.add(p.location)
   }
+  if (isTwoStoryMap(state.mapId)) {
+    if (
+      !state.hazards[startCell] &&
+      !occupiedByPlayer.has(startCell) &&
+      !occupiedPoiCells.has(startCell)
+    ) {
+      return startCell
+    }
+    return null
+  }
   const visited = new Set<number>()
   let cur: number | undefined = startCell
   while (cur !== undefined && !visited.has(cur)) {
@@ -1475,8 +1867,19 @@ export function getCellActionPreview(
     return { label: `${apCost} AP`, apCost, kind: 'extinguish' }
   }
   if (isLegalMoveCell(state, player, cellNum)) {
-    const apCost = getMoveApCost(state, player, hazard)
-    return { label: `${apCost} AP`, apCost, kind: 'move' }
+    const isClimb =
+      isTwoStoryMap(state.mapId) &&
+      Math.abs(player.location - cellNum) === TWO_STORY_FLOOR_SIZE &&
+      hasPortableLadderAt(state, player.location)
+    const apCost = isClimb
+      ? getPortableClimbCost(state, player)
+      : getMoveApCost(state, player, hazard)
+    const isStair = isTwoStoryMap(state.mapId) && getStaircasePair(state.mapId, player.location) === cellNum
+    return {
+      label: isClimb ? `Climb ${apCost} AP` : isStair ? `Stairs ${apCost} AP` : `${apCost} AP`,
+      apCost,
+      kind: 'move',
+    }
   }
   if (getLadderMoveDestinations(state, player).includes(cellNum)) {
     const apCost = getLadderMoveCost(state, player)
@@ -1510,6 +1913,7 @@ function snapshotForUndo(state: RoomState): UndoSnapshot {
     hotSpots: state.hotSpots ? state.hotSpots.slice() : [],
     hotSpotReserve: state.hotSpotReserve ?? 0,
     hazmatCells: state.hazmatCells ? state.hazmatCells.slice() : [],
+    ladders: state.ladders ? state.ladders.slice() : [],
     vehicles: { ...state.vehicles },
     turnActionTaken: Boolean(state.turnActionTaken),
     startedOnEngineBay: Boolean(state.startedOnEngineBay),
@@ -1519,6 +1923,7 @@ function snapshotForUndo(state: RoomState): UndoSnapshot {
     destroyedElevators: state.destroyedElevators ? state.destroyedElevators.slice() : [],
     hazmatsRetrieved: state.hazmatsRetrieved ?? 0,
     clearedHotSpots: state.clearedHotSpots ?? 0,
+    eventLog: state.eventLog.slice(),
   }
 }
 
@@ -1542,6 +1947,7 @@ function cloneState(state: RoomState): RoomState {
     hotSpots: Array.isArray(state.hotSpots) ? state.hotSpots.slice() : [],
     hotSpotReserve: state.hotSpotReserve ?? (state.ruleset === 'experienced' ? getDifficultyConfig(state.difficulty).hotSpotReserve : 0),
     hazmatCells: Array.isArray(state.hazmatCells) ? state.hazmatCells.slice() : [],
+    ladders: Array.isArray(state.ladders) ? state.ladders.slice() : [],
     vehicles: state.vehicles ? { ...state.vehicles } : { ...UNPLACED_VEHICLES },
     pendingDeckGun: state.pendingDeckGun
       ? { ...state.pendingDeckGun, splashCells: state.pendingDeckGun.splashCells.slice() }
@@ -1731,8 +2137,8 @@ function destroyElevatorShaft(
   if (hazmatRemoved) extras.push('hazmat removed')
   const narration =
     extras.length > 0
-      ? `Elevator shaft destroyed at ${formatCellCoords(shaftCell)} — ${extras.join('; ')}.`
-      : `Elevator door destroyed at ${formatCellCoords(shaftCell)} — shaft is permanently out of service.`
+      ? `Elevator shaft destroyed at ${formatCellCoords(shaftCell, state.mapId)} — ${extras.join('; ')}.`
+      : `Elevator door destroyed at ${formatCellCoords(shaftCell, state.mapId)} — shaft is permanently out of service.`
 
   if (recorder) {
     recorder.push(state, {
@@ -1752,16 +2158,52 @@ function destroyElevatorShaft(
 
 const HIGHRISE_ENGINE_FALLBACK = 75
 
+function getStaircaseOpenDirection(
+  state: Pick<RoomState, 'mapId' | 'boundaries'>,
+  stairCell: number,
+): { dr: number; dc: number } | null {
+  if (!isTwoStoryMap(state.mapId)) return null
+  const { floor, row, col } = toFloorRowCol(state.mapId, stairCell)
+  // Find the cardinal direction on the same floor without a wall (or with a destroyed wall/open door).
+  // First prefer a completely missing boundary (the printed open side of the staircase).
+  for (const dir of CARDINAL_DIRS) {
+    const next = fromFloorRowCol(state.mapId, floor, row + dir.dr, col + dir.dc)
+    if (next === null) continue
+    const bnd = getBoundary(state, stairCell, next)
+    if (!bnd) return dir
+  }
+  for (const dir of CARDINAL_DIRS) {
+    const next = fromFloorRowCol(state.mapId, floor, row + dir.dr, col + dir.dc)
+    if (next === null) continue
+    if (isPassable(getBoundary(state, stairCell, next))) return dir
+  }
+  return null
+}
+
+function autoCollapseLadderIfFire(state: RoomState, cell: number): void {
+  if (!isTwoStoryMap(state.mapId) || !state.ladders || state.ladders.length === 0) return
+  const ground = getLadderGroundCell(state.mapId, cell)
+  if (ground === null || !state.ladders.includes(ground)) return
+  state.ladders = state.ladders.filter((c) => c !== ground)
+  pushEvent(
+    state,
+    `Fire spread into a ladder segment at ${formatCellCoords(cell, state.mapId)} — the portable ladder automatically collapsed!`,
+    'warning',
+    { category: 'hazard' },
+  )
+}
+
 export function resolveExplosion(
   state: RoomState,
   origin: number,
   ignitedOut?: number[],
   recorder?: ResolutionRecorder,
-  stepOpts?: { phase?: 'explosion' | 'setup_explosion'; title?: string; narrationPrefix?: string },
+  stepOpts?: { phase?: 'explosion' | 'setup_explosion'; title?: string; narrationPrefix?: string; noWallDamage?: boolean },
 ): void {
   state.lastExplosionCell = origin
-  const { row: startRow, col: startCol } = toRowCol(origin)
-  pushEvent(state, `Explosion at row ${startRow + 1}, col ${startCol + 1}!`, 'danger', {
+  const is2S = isTwoStoryMap(state.mapId)
+  const noWallDamage = Boolean(stepOpts?.noWallDamage)
+  pushEvent(state, `Explosion at ${formatCellCoords(origin, state.mapId)}!`, 'danger', {
     category: 'hazard',
   })
 
@@ -1772,77 +2214,108 @@ export function resolveExplosion(
   let wallsDestroyed = 0
   let doorsBlown = 0
   const pendingDestroyedElevators: Array<{ shaft: number; doorKey: string; narration: string }> = []
+  const visitedStairRays = new Set<string>()
 
-  for (const { dr, dc } of CARDINAL_DIRS) {
-    let curRow = startRow
-    let curCol = startCol
+  const igniteCell = (fromCell: number, targetCell: number) => {
+    state.hazards[targetCell] = 'fire'
+    autoCollapseLadderIfFire(state, targetCell)
+    newlyIgnited.push(targetCell)
+    links.push({ from: fromCell, to: targetCell, kind: 'shockwave' })
+    if (ignitedOut && !ignitedOut.includes(targetCell)) {
+      ignitedOut.push(targetCell)
+    }
+  }
+
+  const runRay = (startCell: number, dr: number, dc: number, skipOriginStairJump = false) => {
+    const startPos = toFloorRowCol(state.mapId, startCell)
+    let curFloor = startPos.floor
+    let curRow = startPos.row
+    let curCol = startPos.col
+    const rayKey = `${startCell}:${dr},${dc}`
+    if (visitedStairRays.has(rayKey)) return
+    visitedStairRays.add(rayKey)
 
     while (true) {
-      const curCell = fromRowCol(curRow, curCol)
+      const curCell = fromFloorRowCol(state.mapId, curFloor, curRow, curCol)
       const nextRow = curRow + dr
       const nextCol = curCol + dc
-      const nextCell = fromRowCol(nextRow, nextCol)
+      const nextCell = fromFloorRowCol(state.mapId, curFloor, nextRow, nextCol)
 
       if (curCell === null || nextCell === null) break
 
       const bnd = getBoundary(state, curCell, nextCell)
       if (bnd) {
-        if (bnd.kind === 'wall') {
+        if (bnd.isWindow) {
+          // 2nd Story PDF p.4: Window wall breaks with ONE damage marker even if Open!
+          if (bnd.status < 2) {
+            if (!noWallDamage) {
+              bnd.status = 2
+              wallsDestroyed++
+              impactedBoundaries.push(bnd.key)
+            }
+            break
+          }
+        } else if (bnd.kind === 'wall') {
           if (bnd.wallType === 'reinforced') {
             impactedBoundaries.push(bnd.key)
             break
           }
           if (bnd.wallType === 'light') {
             if (bnd.status < 2) {
-              bnd.status = 2
-              wallsDestroyed++
-              impactedBoundaries.push(bnd.key)
+              if (!noWallDamage) {
+                bnd.status = 2
+                wallsDestroyed++
+                impactedBoundaries.push(bnd.key)
+              }
               break
             }
           } else {
             if (bnd.status === 0) {
-              bnd.status = 1
-              wallsDamaged++
-              impactedBoundaries.push(bnd.key)
+              if (!noWallDamage) {
+                bnd.status = 1
+                wallsDamaged++
+                impactedBoundaries.push(bnd.key)
+              }
               break
             }
             if (bnd.status === 1) {
-              bnd.status = 2
-              wallsDestroyed++
-              impactedBoundaries.push(bnd.key)
+              if (!noWallDamage) {
+                bnd.status = 2
+                wallsDestroyed++
+                impactedBoundaries.push(bnd.key)
+              }
               break
             }
           }
         } else if (bnd.kind === 'door') {
           if (bnd.status === 0) {
             const wasOpen = false
-            bnd.status = 2
-            doorsBlown++
-            impactedBoundaries.push(bnd.key)
-            if (bnd.isElevatorDoor) {
-              const shaft = isElevatorCell(state.mapId, bnd.a) ? bnd.a : bnd.b
-              const { narration } = destroyElevatorShaft(state, shaft, wasOpen, undefined, bnd.key)
-              pendingDestroyedElevators.push({ shaft, doorKey: bnd.key, narration })
+            if (!noWallDamage) {
+              bnd.status = 2
+              doorsBlown++
+              impactedBoundaries.push(bnd.key)
+              if (bnd.isElevatorDoor) {
+                const shaft = isElevatorCell(state.mapId, bnd.a) ? bnd.a : bnd.b
+                const { narration } = destroyElevatorShaft(state, shaft, wasOpen, undefined, bnd.key)
+                pendingDestroyedElevators.push({ shaft, doorKey: bnd.key, narration })
+              }
             }
             if (state.hazards[nextCell] === 'smoke') {
-              state.hazards[nextCell] = 'fire'
-              newlyIgnited.push(nextCell)
-              links.push({ from: curCell, to: nextCell, kind: 'shockwave' })
-              if (ignitedOut && !ignitedOut.includes(nextCell)) {
-                ignitedOut.push(nextCell)
-              }
+              igniteCell(curCell, nextCell)
             }
             break
           }
           if (bnd.status === 1) {
             const wasOpen = true
-            bnd.status = 2
-            doorsBlown++
-            impactedBoundaries.push(bnd.key)
-            if (bnd.isElevatorDoor) {
-              const shaft = isElevatorCell(state.mapId, bnd.a) ? bnd.a : bnd.b
-              const { narration } = destroyElevatorShaft(state, shaft, wasOpen, undefined, bnd.key)
-              pendingDestroyedElevators.push({ shaft, doorKey: bnd.key, narration })
+            if (!noWallDamage) {
+              bnd.status = 2
+              doorsBlown++
+              impactedBoundaries.push(bnd.key)
+              if (bnd.isElevatorDoor) {
+                const shaft = isElevatorCell(state.mapId, bnd.a) ? bnd.a : bnd.b
+                const { narration } = destroyElevatorShaft(state, shaft, wasOpen, undefined, bnd.key)
+                pendingDestroyedElevators.push({ shaft, doorKey: bnd.key, narration })
+              }
             }
           }
         }
@@ -1850,18 +2323,60 @@ export function resolveExplosion(
 
       if (state.hazards[nextCell] === 'fire') {
         links.push({ from: curCell, to: nextCell, kind: 'shockwave' })
+        // 2nd Story PDF p.3: Shockwave entering a burning Staircase takes path of least resistance!
+        if (is2S && !skipOriginStairJump && isStaircaseCell(state.mapId, nextCell)) {
+          const behindCell = fromFloorRowCol(state.mapId, curFloor, nextRow + dr, nextCol + dc)
+          const behindBnd = behindCell !== null ? getBoundary(state, nextCell, behindCell) : undefined
+          const behindIsDestroyedWall = Boolean(behindBnd && behindBnd.kind === 'wall' && behindBnd.status === 2)
+          const behindIsOpen = behindCell !== null && !behindBnd
+          if (behindCell !== null && (behindIsDestroyedWall || behindIsOpen)) {
+            // Continue on same floor through destroyed wall / open doorway
+            curRow = nextRow
+            curCol = nextCol
+            continue
+          }
+          // Otherwise jump through the staircase to the other floor!
+          const pairedStair = getStaircasePair(state.mapId, nextCell)
+          if (pairedStair !== null) {
+            if (state.hazards[pairedStair] !== 'fire') {
+              igniteCell(nextCell, pairedStair)
+            } else {
+              links.push({ from: nextCell, to: pairedStair, kind: 'shockwave' })
+              const openDir = getStaircaseOpenDirection(state, pairedStair)
+              if (openDir) {
+                runRay(pairedStair, openDir.dr, openDir.dc, true)
+              }
+            }
+          }
+          break
+        }
         curRow = nextRow
         curCol = nextCol
         continue
       }
 
-      state.hazards[nextCell] = 'fire'
-      newlyIgnited.push(nextCell)
-      links.push({ from: curCell, to: nextCell, kind: 'shockwave' })
-      if (ignitedOut && !ignitedOut.includes(nextCell)) {
-        ignitedOut.push(nextCell)
-      }
+      igniteCell(curCell, nextCell)
       break
+    }
+  }
+
+  for (const { dr, dc } of CARDINAL_DIRS) {
+    runRay(origin, dr, dc)
+  }
+
+  // 2nd Story PDF p.3: Explosion ON a Staircase causes a 5th shockwave to its paired Staircase!
+  if (is2S && isStaircaseCell(state.mapId, origin)) {
+    const pairedStair = getStaircasePair(state.mapId, origin)
+    if (pairedStair !== null) {
+      if (state.hazards[pairedStair] !== 'fire') {
+        igniteCell(origin, pairedStair)
+      } else {
+        links.push({ from: origin, to: pairedStair, kind: 'shockwave' })
+        const openDir = getStaircaseOpenDirection(state, pairedStair)
+        if (openDir) {
+          runRay(pairedStair, openDir.dr, openDir.dc, true)
+        }
+      }
     }
   }
 
@@ -1872,11 +2387,11 @@ export function resolveExplosion(
     if (wallsDestroyed > 0) parts.push(`${wallsDestroyed} wall${wallsDestroyed === 1 ? '' : 's'} destroyed`)
     if (doorsBlown > 0) parts.push(`${doorsBlown} door${doorsBlown === 1 ? '' : 's'} blown out`)
     const prefix = stepOpts?.narrationPrefix ?? 'Explosion'
-    const summary = parts.length > 0 ? parts.join(', ') : 'shockwave contained'
+    const summary = parts.length > 0 ? parts.join(', ') : noWallDamage ? 'blast absorbed (setup)' : 'shockwave contained'
     recorder.push(state, {
       phase: stepOpts?.phase ?? 'explosion',
       title: stepOpts?.title ?? 'Explosion',
-      narration: `${prefix} at ${formatCellCoords(origin)} — ${summary}.`,
+      narration: `${prefix} at ${formatCellCoords(origin, state.mapId)} — ${summary}.`,
       severity: 'danger',
       focusCells: [origin],
       secondaryCells: newlyIgnited,
@@ -1913,7 +2428,7 @@ export function resolveFlashover(
     for (const [cellStr, kind] of Object.entries(state.hazards)) {
       if (kind !== 'smoke') continue
       const cell = Number(cellStr)
-      const neighbors = getAdjacentCells(cell)
+      const neighbors = getAdjacentCells(cell, state.mapId)
       for (const adj of neighbors) {
         if (state.hazards[adj] === 'fire' && isPassable(getBoundary(state, cell, adj))) {
           toIgnite.push(cell)
@@ -1924,6 +2439,7 @@ export function resolveFlashover(
     if (toIgnite.length > 0) {
       for (const cell of toIgnite) {
         state.hazards[cell] = 'fire'
+        autoCollapseLadderIfFire(state, cell)
         allFlashed.push(cell)
         if (flashoverOut && !flashoverOut.includes(cell)) {
           flashoverOut.push(cell)
@@ -1962,7 +2478,7 @@ function tryPlaceHotSpotFromReserve(
   state.hotSpotReserve = reserve - 1
   pushEvent(
     state,
-    `New Hot Spot placed at ${formatCellCoords(cell)} (${reason}; ${state.hotSpotReserve} reserve left).`,
+    `New Hot Spot placed at ${formatCellCoords(cell, state.mapId)} (${reason}; ${state.hotSpotReserve} reserve left).`,
     'warning',
     { category: 'hazard' },
   )
@@ -1970,7 +2486,7 @@ function tryPlaceHotSpotFromReserve(
     recorder.push(state, {
       phase: 'hotspot_placed',
       title: 'Hot Spot',
-      narration: `Added Hot Spot at ${formatCellCoords(cell)} (${reason}; ${state.hotSpotReserve} reserve left).`,
+      narration: `Added Hot Spot at ${formatCellCoords(cell, state.mapId)} (${reason}; ${state.hotSpotReserve} reserve left).`,
       severity: 'warning',
       focusCells: [cell],
       soundCue: 'turn',
@@ -1992,7 +2508,7 @@ function triggerHazmatDetonations(
     for (const cell of state.hazmatCells.slice()) {
       if (state.hazards[cell] === 'fire') {
         state.hazmatCells = state.hazmatCells.filter((c) => c !== cell)
-        pushEvent(state, `Hazmat barrel detonated at ${formatCellCoords(cell)}!`, 'danger', {
+        pushEvent(state, `Hazmat barrel detonated at ${formatCellCoords(cell, state.mapId)}!`, 'danger', {
           category: 'hazard',
         })
         effects.hazmatBlasts?.push(cell)
@@ -2000,7 +2516,7 @@ function triggerHazmatDetonations(
           recorder.push(state, {
             phase: 'hazmat_blast',
             title: 'Hazmat Blast',
-            narration: `Fire reached a hazmat barrel at ${formatCellCoords(cell)} — detonating!`,
+            narration: `Fire reached a hazmat barrel at ${formatCellCoords(cell, state.mapId)} — detonating!`,
             severity: 'danger',
             focusCells: [cell],
             soundCue: 'explosion',
@@ -2054,13 +2570,13 @@ function advanceFireAndHazards(
       if (isHotterSpot && hadHotSpot) {
         state.hazards[target] = 'fire'
         effects.ignited.push(target)
-        pushEvent(state, `Hotter Spot! Fire erupted directly at ${formatCellCoords(target)}!`, 'danger', {
+        pushEvent(state, `Hotter Spot! Fire erupted directly at ${formatCellCoords(target, state.mapId)}!`, 'danger', {
           category: 'hazard',
         })
         recorder?.push(state, {
           phase: 'ignite',
           title: 'Hotter Spot',
-          narration: `${rollPrefix} hit Hot Spot ${formatCellCoords(target)} — fire erupted directly!`,
+          narration: `${rollPrefix} hit Hot Spot ${formatCellCoords(target, state.mapId)} — fire erupted directly!`,
           severity: 'danger',
           focusCells: [target],
           soundCue: 'explosion',
@@ -2068,13 +2584,13 @@ function advanceFireAndHazards(
       } else {
         state.hazards[target] = 'smoke'
         effects.smoke.push(target)
-        pushEvent(state, `Smoke appeared at ${formatCellCoords(target)}.`, 'warning', {
+        pushEvent(state, `Smoke appeared at ${formatCellCoords(target, state.mapId)}.`, 'warning', {
           category: 'hazard',
         })
         recorder?.push(state, {
           phase: 'smoke',
           title: 'Smoke',
-          narration: `${rollPrefix} hit clear space ${formatCellCoords(target)} — smoke placed.`,
+          narration: `${rollPrefix} hit clear space ${formatCellCoords(target, state.mapId)} — smoke placed.`,
           severity: 'warning',
           focusCells: [target],
           soundCue: 'turn',
@@ -2083,13 +2599,13 @@ function advanceFireAndHazards(
     } else if (existing === 'smoke') {
       state.hazards[target] = 'fire'
       effects.ignited.push(target)
-      pushEvent(state, `Smoke ignited into fire at ${formatCellCoords(target)}!`, 'danger', {
+      pushEvent(state, `Smoke ignited into fire at ${formatCellCoords(target, state.mapId)}!`, 'danger', {
         category: 'hazard',
       })
       recorder?.push(state, {
         phase: 'ignite',
         title: 'Ignited',
-        narration: `${rollPrefix} hit smoke at ${formatCellCoords(target)} — ignited into fire!`,
+        narration: `${rollPrefix} hit smoke at ${formatCellCoords(target, state.mapId)} — ignited into fire!`,
         severity: 'danger',
         focusCells: [target],
         soundCue: 'chop',
@@ -2125,13 +2641,13 @@ function advanceFireAndHazards(
       hadFlareUp = true
       flareCount++
       effects.flareUps?.push(target)
-      pushEvent(state, `Flare-up on Hot Spot (${formatCellCoords(target)}) — advancing fire again!`, 'danger', {
+      pushEvent(state, `Flare-up on Hot Spot (${formatCellCoords(target, state.mapId)}) — advancing fire again!`, 'danger', {
         category: 'hazard',
       })
       recorder?.push(state, {
         phase: 'flare_up',
         title: 'Flare-Up',
-        narration: `Hot Spot triggered at ${formatCellCoords(target)} — rolling bonus fire advance #${flareCount}!`,
+        narration: `Hot Spot triggered at ${formatCellCoords(target, state.mapId)} — rolling bonus fire advance #${flareCount}!`,
         severity: 'danger',
         focusCells: [target],
         soundCue: 'turn',
@@ -2148,7 +2664,7 @@ function advanceFireAndHazards(
   // Secondary Effects (PDF p.6): remove any Fire markers placed outside the building.
   const exteriorFireCells = Object.keys(state.hazards)
     .map(Number)
-    .filter((c) => isOutsideBuilding(c) && state.hazards[c] === 'fire')
+    .filter((c) => isOutsideBuilding(c, state.mapId) && state.hazards[c] === 'fire')
   const exteriorRemoved = removeExteriorFire(state)
   if (exteriorRemoved > 0) {
     pushEvent(
@@ -2236,12 +2752,12 @@ function advanceFireAndHazards(
         phase: 'knockdown',
         title: 'Knock Down',
         narration: isFriendInNeed
-          ? `${player.name} was knocked down at ${formatCellCoords(originCell)} — needs rescue or treatment.`
+          ? `${player.name} was knocked down at ${formatCellCoords(originCell, state.mapId)} — needs rescue or treatment.`
           : droppedHazmat
-            ? `${player.name} was knocked down at ${formatCellCoords(originCell)}, dropping the hazmat barrel.`
+            ? `${player.name} was knocked down at ${formatCellCoords(originCell, state.mapId)}, dropping the hazmat barrel.`
             : lostAny
-              ? `${player.name} was knocked down at ${formatCellCoords(originCell)} and victim(s) were lost.`
-              : `${player.name} was knocked down at ${formatCellCoords(originCell)} and moved to safety.`,
+              ? `${player.name} was knocked down at ${formatCellCoords(originCell, state.mapId)} and victim(s) were lost.`
+              : `${player.name} was knocked down at ${formatCellCoords(originCell, state.mapId)} and moved to safety.`,
         severity: 'danger',
         focusCells: [originCell],
         secondaryCells: !isFriendInNeed ? [ambulance] : undefined,
@@ -2289,7 +2805,7 @@ function advanceFireAndHazards(
           recorder?.push(state, {
             phase: 'false_alarm',
             title: 'False Alarm',
-            narration: `Fire exposed a False Alarm at ${formatCellCoords(vLoc)} — Unmarked Hazards turned it into a hazmat blast!`,
+            narration: `Fire exposed a False Alarm at ${formatCellCoords(vLoc, state.mapId)} — Unmarked Hazards turned it into a hazmat blast!`,
             severity: 'danger',
             focusCells: [vLoc],
             soundCue: 'explosion',
@@ -2305,7 +2821,7 @@ function advanceFireAndHazards(
           recorder?.push(state, {
             phase: 'false_alarm',
             title: 'False Alarm',
-            narration: `Fire cleared a False Alarm marker at ${formatCellCoords(vLoc)}.`,
+            narration: `Fire cleared a False Alarm marker at ${formatCellCoords(vLoc, state.mapId)}.`,
             severity: 'info',
             focusCells: [vLoc],
           })
@@ -2318,7 +2834,7 @@ function advanceFireAndHazards(
         recorder?.push(state, {
           phase: 'victim_lost',
           title: 'Victim Lost',
-          narration: `${VICTIM_LABELS[victim.kind]} was lost in the fire at ${formatCellCoords(vLoc)}.`,
+          narration: `${VICTIM_LABELS[victim.kind]} was lost in the fire at ${formatCellCoords(vLoc, state.mapId)}.`,
           severity: 'danger',
           focusCells: [vLoc],
           soundCue: 'knockdown',
@@ -2371,14 +2887,14 @@ function advanceFireAndHazards(
         if (redirectedFrom !== null) {
           pushEvent(
             state,
-            `New POI redirected from ${formatCellCoords(redirectedFrom)} → ${formatCellCoords(spawn)}.`,
+            `New POI redirected from ${formatCellCoords(redirectedFrom, state.mapId)} → ${formatCellCoords(spawn, state.mapId)}.`,
             'info',
             { category: 'rescue' },
           )
           recorder?.push(state, {
             phase: 'poi_redirect',
             title: 'POI Redirect',
-            narration: `Rolled ${formatCellCoords(redirectedFrom)} was blocked — new POI redirected to ${formatCellCoords(spawn)}.`,
+            narration: `Rolled ${formatCellCoords(redirectedFrom, state.mapId)} was blocked — new POI redirected to ${formatCellCoords(spawn, state.mapId)}.`,
             severity: 'info',
             focusCells: [spawn],
             secondaryCells: [redirectedFrom],
@@ -2386,13 +2902,13 @@ function advanceFireAndHazards(
             soundCue: 'pickup',
           })
         } else {
-          pushEvent(state, `New POI spotted at ${formatCellCoords(spawn)}.`, 'info', {
+          pushEvent(state, `New POI spotted at ${formatCellCoords(spawn, state.mapId)}.`, 'info', {
             category: 'rescue',
           })
           recorder?.push(state, {
             phase: 'poi_spawn',
             title: 'New POI',
-            narration: `New Point of Interest placed at ${formatCellCoords(spawn)}.`,
+            narration: `New Point of Interest placed at ${formatCellCoords(spawn, state.mapId)}.`,
             severity: 'info',
             focusCells: [spawn],
             soundCue: 'pickup',
@@ -2410,14 +2926,14 @@ function advanceFireAndHazards(
             nextHidden.location = null
             pushEvent(
               state,
-              `POI spawned on ${onPlayer.name} (${formatCellCoords(spawn)}) — false alarm cleared!`,
+              `POI spawned on ${onPlayer.name} (${formatCellCoords(spawn, state.mapId)}) — false alarm cleared!`,
               'info',
               { category: 'rescue', actorName: onPlayer.name },
             )
             recorder?.push(state, {
               phase: 'false_alarm',
               title: 'False Alarm',
-              narration: `New POI landed on ${onPlayer.name} at ${formatCellCoords(spawn)} — False Alarm cleared!`,
+              narration: `New POI landed on ${onPlayer.name} at ${formatCellCoords(spawn, state.mapId)} — False Alarm cleared!`,
               severity: 'info',
               focusCells: [spawn],
               soundCue: 'pickup',
@@ -2429,14 +2945,14 @@ function advanceFireAndHazards(
             activeCount++
             pushEvent(
               state,
-              `POI spawned on ${onPlayer.name} (${formatCellCoords(spawn)}) — revealed ${VICTIM_LABELS[nextHidden.kind].toLowerCase()}!`,
+              `POI spawned on ${onPlayer.name} (${formatCellCoords(spawn, state.mapId)}) — revealed ${VICTIM_LABELS[nextHidden.kind].toLowerCase()}!`,
               'success',
               { category: 'rescue', actorName: onPlayer.name },
             )
             recorder?.push(state, {
               phase: 'poi_spawn',
               title: 'POI Revealed',
-              narration: `New POI landed on ${onPlayer.name} at ${formatCellCoords(spawn)} — revealed ${VICTIM_LABELS[nextHidden.kind]}!`,
+              narration: `New POI landed on ${onPlayer.name} at ${formatCellCoords(spawn, state.mapId)} — revealed ${VICTIM_LABELS[nextHidden.kind]}!`,
               severity: 'success',
               focusCells: [spawn],
               soundCue: 'rescue',
@@ -2447,13 +2963,13 @@ function advanceFireAndHazards(
           nextHidden.location = spawn
           occupiedLocations.add(spawn)
           activeCount++
-          pushEvent(state, `New POI spotted at ${formatCellCoords(spawn)}.`, 'info', {
+          pushEvent(state, `New POI spotted at ${formatCellCoords(spawn, state.mapId)}.`, 'info', {
             category: 'rescue',
           })
           recorder?.push(state, {
             phase: 'poi_spawn',
             title: 'New POI',
-            narration: `New Point of Interest placed at ${formatCellCoords(spawn)}.`,
+            narration: `New Point of Interest placed at ${formatCellCoords(spawn, state.mapId)}.`,
             severity: 'info',
             focusCells: [spawn],
             soundCue: 'pickup',
@@ -2573,6 +3089,7 @@ export function applyGameAction(
       state.hotSpots = prev.hotSpots ? prev.hotSpots.slice() : []
       state.hotSpotReserve = prev.hotSpotReserve ?? state.hotSpotReserve
       state.hazmatCells = prev.hazmatCells ? prev.hazmatCells.slice() : []
+      state.ladders = prev.ladders ? prev.ladders.slice() : []
       state.vehicles = prev.vehicles ? { ...prev.vehicles } : { ...UNPLACED_VEHICLES }
       state.lastTurnEffects = cloneTurnEffects(prev.lastTurnEffects)
       state.lastExplosionCell = prev.lastExplosionCell
@@ -2582,10 +3099,9 @@ export function applyGameAction(
       if (typeof prev.turnActionTaken === 'boolean') state.turnActionTaken = prev.turnActionTaken
       if (typeof prev.startedOnEngineBay === 'boolean') state.startedOnEngineBay = prev.startedOnEngineBay
       if (typeof prev.commandApSpentOnCafs === 'number') state.commandApSpentOnCafs = prev.commandApSpentOnCafs
-      pushEvent(state, `${player.name} undid their last action.`, 'info', {
-        category: 'team',
-        actorName: player.name,
-      })
+      if (Array.isArray(prev.eventLog)) {
+        state.eventLog = prev.eventLog.slice()
+      }
       state.revision += 1
       state.updatedAt = Date.now()
       return { state, error: null, soundCue: 'undo' }
@@ -2609,7 +3125,7 @@ export function applyGameAction(
       player.location = action.location
       player.inLobby = isElevatorInLobby(state, action.location)
       state.turnActionTaken = true
-      pushEvent(state, `${player.name} deployed at ${formatCellCoords(action.location)}.`, 'info', {
+      pushEvent(state, `${player.name} deployed at ${formatCellCoords(action.location, state.mapId)}.`, 'info', {
         category: 'move',
         apCost: 0,
         actorName: player.name,
@@ -2627,7 +3143,7 @@ export function applyGameAction(
         player.location = action.location
         player.inLobby = isElevatorInLobby(state, action.location)
         state.turnActionTaken = true
-        pushEvent(state, `${player.name} deployed at ${formatCellCoords(action.location)}.`, 'info', {
+        pushEvent(state, `${player.name} deployed at ${formatCellCoords(action.location, state.mapId)}.`, 'info', {
           category: 'move',
           apCost: 0,
           actorName: player.name,
@@ -2641,18 +3157,35 @@ export function applyGameAction(
       if (isRestrictedCell(state.mapId, action.location)) {
         return fail('Firefighters cannot enter the neighboring buildings on Brownstone.')
       }
-      if (!isAdjacent(player.location, action.location)) {
+      if (!isAdjacent(player.location, action.location, state.mapId, state.ladders)) {
         return fail('You can only move to an adjacent square.')
       }
-      const bnd = getBoundary(state, player.location, action.location)
-      if (!isPassable(bnd)) {
-        if (bnd?.wallType === 'shared') {
-          return fail('Shared party walls cannot be passed even when destroyed.')
+      const isLadderClimb =
+        isTwoStoryMap(state.mapId) &&
+        Math.abs(player.location - action.location) === TWO_STORY_FLOOR_SIZE &&
+        hasPortableLadderAt(state, player.location)
+
+      if (isLadderClimb) {
+        if (
+          getCellFloor(state.mapId, action.location) === 1 &&
+          state.players.some((p) => p.id !== player.id && p.location === action.location)
+        ) {
+          return fail('Another firefighter is already on that upper ladder segment.')
         }
-        if (bnd?.wallType === 'reinforced') {
-          return fail('Heavily reinforced elevator walls cannot be crossed.')
+      } else {
+        const bnd = getBoundary(state, player.location, action.location)
+        if (!isPassable(bnd)) {
+          if (bnd?.wallType === 'shared') {
+            return fail('Shared party walls cannot be passed even when destroyed.')
+          }
+          if (bnd?.wallType === 'reinforced') {
+            return fail('Heavily reinforced elevator walls cannot be crossed.')
+          }
+          if (bnd?.isWindow) {
+            return fail('Open the window (1 AP) or breach it first.')
+          }
+          return fail(bnd?.kind === 'door' ? 'Open the door first.' : 'An intact wall blocks this path.')
         }
-        return fail(bnd?.kind === 'door' ? 'Open the door first.' : 'An intact wall blocks this path.')
       }
       if (state.mapId === 'highrise' && isOutsideBuilding(player.location) !== isOutsideBuilding(action.location)) {
         return fail('Use the Fire Engine Ladder (2 AP / 4 AP carrying) to climb through a destroyed exterior wall.')
@@ -2667,10 +3200,12 @@ export function applyGameAction(
       ) {
         return fail('You cannot bring victims or hazmat into fire.')
       }
-      const cost = getMoveApCost(state, player, targetHazard)
+      const cost = isLadderClimb
+        ? getPortableClimbCost(state, player)
+        : getMoveApCost(state, player, targetHazard)
       const moveBudget = getMoveBudget(state, player)
       if (moveBudget < cost) {
-        return fail(`Need ${cost} AP to move there (${moveBudget} move AP left).`)
+        return fail(`Need ${cost} AP to ${isLadderClimb ? 'climb the ladder' : 'move there'} (${moveBudget} move AP left).`)
       }
       if (targetHazard === 'fire' && moveBudget <= AP_COSTS.moveToFireCell) {
         return fail('You cannot end your turn on a fire square.')
@@ -2685,7 +3220,7 @@ export function applyGameAction(
       state.turnActionTaken = true
       pushEvent(
         state,
-        `${player.name} moved from ${formatCellShort(fromCell)} to ${formatCellShort(action.location)}${
+        `${player.name} ${isLadderClimb ? 'climbed the ladder' : 'moved'} from ${formatCellShort(fromCell, state.mapId)} to ${formatCellShort(action.location, state.mapId)}${
           targetHazard === 'fire' ? ' (into fire)' : targetHazard === 'smoke' ? ' (through smoke)' : ''
         }.`,
         'info',
@@ -2724,8 +3259,12 @@ export function applyGameAction(
         pushUndoSnapshot(state, priorSnapshot)
       }
 
-      // Carried Hazmat barrel disposed safely when reaching outside
-      if (player.carriedHazmat && isOutsideBuilding(action.location)) {
+      // Carried Hazmat barrel disposed safely when reaching Ground Floor outside
+      if (
+        player.carriedHazmat &&
+        isOutsideBuilding(action.location, state.mapId) &&
+        (!isTwoStoryMap(state.mapId) || getCellFloor(state.mapId, action.location) === 0)
+      ) {
         player.carriedHazmat = false
         state.hazmatsRetrieved = (state.hazmatsRetrieved ?? 0) + 1
         pushEvent(state, `${player.name} carried a hazmat barrel safely outside!`, 'success', {
@@ -2786,18 +3325,32 @@ export function applyGameAction(
 
     case 'TOGGLE_DOOR': {
       const bnd = state.boundaries[action.key]
-      if (!bnd || bnd.kind !== 'door') {
-        return fail('No door found at that edge.')
+      if (!bnd || (bnd.kind !== 'door' && !bnd.isWindow)) {
+        return fail('No door or window found at that edge.')
       }
       if (bnd.status === 2) {
-        return fail(bnd.isElevatorDoor ? 'That elevator shaft has been permanently destroyed.' : 'That door has already been destroyed.')
+        return fail(
+          bnd.isElevatorDoor
+            ? 'That elevator shaft has been permanently destroyed.'
+            : bnd.isWindow
+              ? 'That window has already been destroyed.'
+              : 'That door has already been destroyed.',
+        )
       }
       if (player.location === -1 || !isBoundaryAdjacentToCell(bnd, player.location)) {
-        return fail('Move next to the door to open or close it.')
+        return fail(`Move next to the ${bnd.isWindow ? 'window' : 'door'} to open or close it.`)
       }
-      const doorCost = bnd.isElevatorDoor ? AP_COSTS.elevatorDoor : AP_COSTS.toggleDoor
+      const doorCost = bnd.isElevatorDoor
+        ? AP_COSTS.elevatorDoor
+        : bnd.isWindow
+          ? AP_COSTS.windowToggle
+          : AP_COSTS.toggleDoor
       if (player.ap < doorCost) {
-        return fail(bnd.isElevatorDoor ? 'Need 2 AP to operate the elevator door.' : 'Need 1 AP to open or close a door.')
+        return fail(
+          bnd.isElevatorDoor
+            ? 'Need 2 AP to operate the elevator door.'
+            : `Need 1 AP to open or close a ${bnd.isWindow ? 'window' : 'door'}.`,
+        )
       }
       pushUndoSnapshot(state, snapshotForUndo(currentState))
       clearHighlights()
@@ -2890,11 +3443,12 @@ export function applyGameAction(
         state.updatedAt = Date.now()
         return { state, error: null, soundCue: outcome === 'won' ? 'win' : rescued ? 'rescue' : 'door' }
       }
-      pushEvent(state, `${player.name} ${bnd.status === 1 ? 'opened' : 'closed'} a door.`, 'info', {
-        category: 'move',
-        apCost: doorCost,
-        actorName: player.name,
-      })
+      pushEvent(
+        state,
+        `${player.name} ${bnd.status === 1 ? 'opened' : 'closed'} a ${bnd.isWindow ? 'window' : 'door'}.`,
+        'info',
+        { category: 'move', apCost: doorCost, actorName: player.name },
+      )
       state.revision += 1
       state.updatedAt = Date.now()
       return { state, error: null, soundCue: 'door' }
@@ -2921,15 +3475,17 @@ export function applyGameAction(
       pushUndoSnapshot(state, snapshotForUndo(currentState))
       clearHighlights()
       player.ap -= chopCost
-      bnd.status = bnd.wallType === 'light' ? 2 : ((bnd.status + 1) as BoundaryStatus)
+      bnd.status = bnd.wallType === 'light' || bnd.isWindow ? 2 : ((bnd.status + 1) as BoundaryStatus)
       state.turnActionTaken = true
       pushEvent(
         state,
         `${player.name} ${
           bnd.status === 2
-            ? bnd.wallType === 'light'
-              ? 'broke through a light wall (1 hit)'
-              : 'broke through a wall'
+            ? bnd.isWindow
+              ? 'broke through a window wall (1 hit)'
+              : bnd.wallType === 'light'
+                ? 'broke through a light wall (1 hit)'
+                : 'broke through a wall'
             : 'damaged a wall'
         } (${countWallDamage(state)}/${LOSE_DAMAGE} damage).`,
         'warning',
@@ -2956,11 +3512,11 @@ export function applyGameAction(
         return fail('Deploy your firefighter first.')
       }
       if (action.location !== player.location) {
-        if (!isAdjacent(player.location, action.location)) {
+        if (!isAdjacent(player.location, action.location, state.mapId)) {
           return fail('You can only extinguish your square or an adjacent square.')
         }
         if (!isPassable(getBoundary(state, player.location, action.location))) {
-          return fail('Open the door or breach the wall first.')
+          return fail('Open the door/window or breach the wall first.')
         }
       }
 
@@ -3015,6 +3571,12 @@ export function applyGameAction(
         return fail('Move onto the victim square to pick them up or set them down.')
       }
       if (victim.carriedBy === player.id) {
+        if (isUpperLadderSegment(state, player.location)) {
+          return fail('Victims cannot be left on the upper segment of a portable ladder.')
+        }
+        if (isTwoStoryMap(state.mapId) && getCellFloor(state.mapId, player.location) === 1 && isOutsideBuilding(player.location, state.mapId)) {
+          return fail('Victims cannot be dropped or thrown from the second floor.')
+        }
         pushUndoSnapshot(state, snapshotForUndo(currentState))
         clearHighlights()
         victim.carriedBy = null
@@ -3033,8 +3595,8 @@ export function applyGameAction(
             ? 'Stop leading this treated victim before carrying them.'
             : 'Another firefighter is already leading this treated victim.',
         )
-      } else if (player.carriedVictimId !== null || player.carriedHazmat) {
-        return fail('Drop what you are carrying first.')
+      } else if (player.carriedVictimId !== null || player.carriedHazmat || player.carryingLadder) {
+        return fail(player.carryingLadder ? 'Erect or drop the portable ladder first.' : 'Drop what you are carrying first.')
       } else {
         pushUndoSnapshot(state, snapshotForUndo(currentState))
         clearHighlights()
@@ -3237,6 +3799,12 @@ export function applyGameAction(
         return fail('No hazmat barrel available here.')
       }
       if (player.carriedHazmat) {
+        if (isUpperLadderSegment(state, player.location)) {
+          return fail('Hazmat barrels cannot be left on the upper segment of a portable ladder.')
+        }
+        if (isTwoStoryMap(state.mapId) && getCellFloor(state.mapId, player.location) === 1 && isOutsideBuilding(player.location, state.mapId)) {
+          return fail('Hazmat barrels cannot be dropped or thrown from the second floor.')
+        }
         pushUndoSnapshot(state, snapshotForUndo(currentState))
         clearHighlights()
         player.carriedHazmat = false
@@ -3251,8 +3819,8 @@ export function applyGameAction(
         if (!state.hazmatCells.includes(player.location)) {
           return fail('Move onto a hazmat barrel to pick it up.')
         }
-        if (player.carriedVictimId !== null) {
-          return fail('Drop the victim you are carrying first.')
+        if (player.carriedVictimId !== null || player.carryingLadder) {
+          return fail(player.carryingLadder ? 'Erect the portable ladder first.' : 'Drop the victim you are carrying first.')
         }
         pushUndoSnapshot(state, snapshotForUndo(currentState))
         clearHighlights()
@@ -3450,7 +4018,7 @@ export function applyGameAction(
       const eng = getEngineSpotConfig(state.vehicles.engineSpot!, state.mapId)
       const rawRedDie = 1 + Math.floor(rng() * 6)
       const rawBlackDie = 1 + Math.floor(rng() * 8)
-      const mapped = mapDiceToQuadrantTarget(rawRedDie, rawBlackDie, eng.quadrant)
+      const mapped = mapDiceToQuadrantTarget(rawRedDie, rawBlackDie, eng.quadrant, state.mapId)
       const splashCells = getDeckGunSplashCells(state, mapped.targetCell)
 
       // Clear undo stack once dice are rolled so players cannot undo bad rolls.
@@ -3476,12 +4044,12 @@ export function applyGameAction(
       }
 
       const flipNotes: string[] = []
-      if (mapped.redFlipped) flipNotes.push(`Red ${rawRedDie}→${mapped.targetRow}`)
+      if (mapped.redFlipped) flipNotes.push(`Red ${rawRedDie}→${isTwoStoryMap(state.mapId) ? mapped.targetCol : mapped.targetRow}`)
       if (mapped.blackFlipped) flipNotes.push(`Black ${rawBlackDie}→${mapped.targetCol}`)
       const flipStr = flipNotes.length > 0 ? ` (flipped ${flipNotes.join(', ')})` : ''
       pushEvent(
         state,
-        `${player.name} aimed the Deck Gun at Row ${mapped.targetRow}, Col ${mapped.targetCol}${flipStr}.`,
+        `${player.name} aimed the Deck Gun at ${formatCellCoords(mapped.targetCell, state.mapId)}${flipStr}.`,
         'info',
         { category: 'hazard', apCost: gunCost, actorName: player.name },
       )
@@ -3503,7 +4071,7 @@ export function applyGameAction(
 
       const rawRedDie = rerollRed ? 1 + Math.floor(rng() * 6) : shot.rawRedDie
       const rawBlackDie = rerollBlack ? 1 + Math.floor(rng() * 8) : shot.rawBlackDie
-      const mapped = mapDiceToQuadrantTarget(rawRedDie, rawBlackDie, shot.quadrant)
+      const mapped = mapDiceToQuadrantTarget(rawRedDie, rawBlackDie, shot.quadrant, state.mapId)
       const splashCells = getDeckGunSplashCells(state, mapped.targetCell)
 
       state.pendingDeckGun = {
@@ -3524,7 +4092,7 @@ export function applyGameAction(
 
       pushEvent(
         state,
-        `${player.name} rerolled ${action.die === 'both' ? 'both dice' : `the ${action.die} die`} → Row ${mapped.targetRow}, Col ${mapped.targetCol}.`,
+        `${player.name} rerolled ${action.die === 'both' ? 'both dice' : `the ${action.die} die`} → ${formatCellCoords(mapped.targetCell, state.mapId)}.`,
         'info',
         { category: 'hazard', apCost: 0, actorName: player.name },
       )
@@ -3551,7 +4119,7 @@ export function applyGameAction(
       state.pendingDeckGun = null
       pushEvent(
         state,
-        `${player.name} fired the Deck Gun at Row ${shot.targetRow}, Col ${shot.targetCol} — cleared ${cleared} hazard${cleared === 1 ? '' : 's'} (splash-over reached ${shot.splashCells.length} neighbor${shot.splashCells.length === 1 ? '' : 's'}).`,
+        `${player.name} fired the Deck Gun at ${formatCellCoords(shot.targetCell, state.mapId)} — cleared ${cleared} hazard${cleared === 1 ? '' : 's'} (splash-over reached ${shot.splashCells.length} neighbor${shot.splashCells.length === 1 ? '' : 's'}).`,
         'success',
         { category: 'hazard', apCost: 0, actorName: player.name },
       )
@@ -3571,17 +4139,30 @@ export function applyGameAction(
       if (target.location === -1) {
         return fail('That firefighter has not deployed yet.')
       }
-      if (!isAdjacent(target.location, action.location)) {
+      if (!isAdjacent(target.location, action.location, state.mapId, state.ladders)) {
         return fail('Command moves must be one adjacent square.')
       }
-      const bnd = getBoundary(state, target.location, action.location)
-      if (!isPassable(bnd)) {
-        return fail('That path is blocked.')
+      const isLadderClimb =
+        isTwoStoryMap(state.mapId) &&
+        Math.abs(target.location - action.location) === TWO_STORY_FLOOR_SIZE &&
+        hasPortableLadderAt(state, target.location)
+      const isStairMove =
+        isTwoStoryMap(state.mapId) && getStaircasePair(state.mapId, target.location) === action.location
+      if (!isLadderClimb && !isStairMove) {
+        const bnd = getBoundary(state, target.location, action.location)
+        if (!isPassable(bnd)) {
+          return fail('That path is blocked.')
+        }
+      }
+      if (isUpperLadderSegment(state, action.location) && state.players.some((p) => p.id !== target.id && p.location === action.location)) {
+        return fail('Another firefighter is already on that upper ladder segment.')
       }
       if (state.hazards[action.location] === 'fire') {
         return fail('Cannot command a teammate into fire.')
       }
-      const cost = getMoveApCost(state, target, state.hazards[action.location])
+      const cost = isLadderClimb
+        ? getPortableClimbCost(state, target)
+        : getMoveApCost(state, target, state.hazards[action.location])
       if (getCommandBudget(state, player) < cost) {
         return fail(`Need ${cost} Command AP to move ${target.name}.`)
       }
@@ -3602,7 +4183,7 @@ export function applyGameAction(
       state.turnActionTaken = true
       pushEvent(
         state,
-        `${player.name} commanded ${target.name} from ${formatCellShort(cmdFromCell)} to ${formatCellShort(action.location)}.`,
+        `${player.name} commanded ${target.name} from ${formatCellShort(cmdFromCell, state.mapId)} to ${formatCellShort(action.location, state.mapId)}.`,
         'info',
         { category: 'move', apCost: cost, actorName: player.name },
       )
@@ -3636,7 +4217,11 @@ export function applyGameAction(
         pushUndoSnapshot(state, priorSnapshot)
       }
 
-      if (target.carriedHazmat && isOutsideBuilding(action.location)) {
+      if (
+        target.carriedHazmat &&
+        isOutsideBuilding(action.location, state.mapId) &&
+        getCellFloor(state.mapId, action.location) === 0
+      ) {
         target.carriedHazmat = false
         state.hazmatsRetrieved = (state.hazmatsRetrieved ?? 0) + 1
         pushEvent(state, `${target.name} carried a hazmat barrel outside!`, 'success', {
@@ -3701,14 +4286,14 @@ export function applyGameAction(
         return fail('Select another squad member to command.')
       }
       const bnd = state.boundaries[action.key]
-      if (!bnd || bnd.kind !== 'door' || bnd.status === 2) {
-        return fail('No intact door at that edge.')
+      if (!bnd || (bnd.kind !== 'door' && !bnd.isWindow) || bnd.status === 2) {
+        return fail('No intact door or window at that edge.')
       }
       if (target.location === -1 || !isBoundaryAdjacentToCell(bnd, target.location)) {
-        return fail(`${target.name} must stand next to that door.`)
+        return fail(`${target.name} must stand next to that ${bnd.isWindow ? 'window' : 'door'}.`)
       }
       if (getCommandBudget(state, player) < AP_COSTS.toggleDoor) {
-        return fail('Need 1 Command AP to toggle a door.')
+        return fail(`Need 1 Command AP to toggle a ${bnd.isWindow ? 'window' : 'door'}.`)
       }
       if (getPlayerRole(target) === 'cafs' && (state.commandApSpentOnCafs ?? 0) >= MAX_CAFS_COMMAND_AP) {
         return fail('CAFS Firefighter may only use 1 Command AP per turn.')
@@ -3721,11 +4306,16 @@ export function applyGameAction(
       }
       bnd.status = bnd.status === 0 ? 1 : 0
       state.turnActionTaken = true
-      pushEvent(state, `${player.name} commanded ${target.name} to ${bnd.status === 1 ? 'open' : 'close'} a door.`, 'info', {
-        category: 'team',
-        apCost: AP_COSTS.toggleDoor,
-        actorName: player.name,
-      })
+      pushEvent(
+        state,
+        `${player.name} commanded ${target.name} to ${bnd.status === 1 ? 'open' : 'close'} a ${bnd.isWindow ? 'window' : 'door'}.`,
+        'info',
+        {
+          category: 'team',
+          apCost: AP_COSTS.toggleDoor,
+          actorName: player.name,
+        },
+      )
       state.revision += 1
       state.updatedAt = Date.now()
       return { state, error: null, soundCue: 'door' }
@@ -3929,7 +4519,72 @@ export function applyGameAction(
       return { state, error: null, soundCue: 'defuse' }
     }
 
+    case 'PICKUP_LADDER': {
+      const { pickup } = getPortableLadderBlockReasons(state, player)
+      if (pickup) return fail(pickup)
+      pushUndoSnapshot(state, snapshotForUndo(currentState))
+      clearHighlights()
+      player.carryingLadder = true
+      state.turnActionTaken = true
+      pushEvent(state, `${player.name} picked up a portable ladder from the Fire Engine (0 AP).`, 'info', {
+        category: 'move',
+        apCost: 0,
+        actorName: player.name,
+      })
+      state.revision += 1
+      state.updatedAt = Date.now()
+      return { state, error: null, soundCue: 'pickup' }
+    }
+
+    case 'ERECT_LADDER': {
+      const { erect } = getPortableLadderBlockReasons(state, player)
+      if (erect) return fail(erect)
+      pushUndoSnapshot(state, snapshotForUndo(currentState))
+      clearHighlights()
+      player.ap -= AP_COSTS.erectLadder
+      player.carryingLadder = false
+      const ladders = state.ladders ? state.ladders.slice() : []
+      ladders.push(player.location)
+      state.ladders = ladders
+      state.turnActionTaken = true
+      pushEvent(
+        state,
+        `${player.name} erected a portable ladder at ${formatCellCoords(player.location, state.mapId)} (2 AP).`,
+        'success',
+        { category: 'move', apCost: AP_COSTS.erectLadder, actorName: player.name },
+      )
+      state.revision += 1
+      state.updatedAt = Date.now()
+      return { state, error: null, soundCue: 'door' }
+    }
+
+    case 'COLLAPSE_LADDER': {
+      const { collapse } = getPortableLadderBlockReasons(state, player)
+      if (collapse) return fail(collapse)
+      pushUndoSnapshot(state, snapshotForUndo(currentState))
+      clearHighlights()
+      player.ap -= AP_COSTS.collapseLadder
+      state.ladders = (state.ladders ?? []).filter((c) => c !== player.location)
+      player.carryingLadder = true
+      state.turnActionTaken = true
+      pushEvent(
+        state,
+        `${player.name} collapsed the portable ladder at ${formatCellCoords(player.location, state.mapId)} (1 AP).`,
+        'info',
+        { category: 'move', apCost: AP_COSTS.collapseLadder, actorName: player.name },
+      )
+      state.revision += 1
+      state.updatedAt = Date.now()
+      return { state, error: null, soundCue: 'door' }
+    }
+
     case 'END_TURN': {
+      if (
+        typeof action.expectedTurnNumber === 'number' &&
+        action.expectedTurnNumber !== state.turnNumber
+      ) {
+        return { state: currentState, error: null, soundCue: null }
+      }
       if (state.pendingDeckGun) {
         return fail('Confirm your active Deck Gun shot before ending your turn.')
       }
@@ -4033,29 +4688,34 @@ export interface HazardRiskAnalysis {
 }
 
 function traceBlastPreview(
-  state: Pick<RoomState, 'boundaries' | 'hazards'>,
+  state: Pick<RoomState, 'boundaries' | 'hazards' | 'mapId'>,
   origin: number,
   extraFireCells?: ReadonlySet<number>,
 ): { wallDamage: number; doorsBlown: number; hitCells: Set<number> } {
-  const { row: startRow, col: startCol } = toRowCol(origin)
+  const startPos = toFloorRowCol(state.mapId, origin)
   let wallDamage = 0
   let doorsBlown = 0
   const hitCells = new Set<number>([origin])
 
   for (const { dr, dc } of CARDINAL_DIRS) {
-    let curRow = startRow
-    let curCol = startCol
+    let curRow = startPos.row
+    let curCol = startPos.col
 
     while (true) {
-      const curCell = fromRowCol(curRow, curCol)
+      const curCell = fromFloorRowCol(state.mapId, startPos.floor, curRow, curCol)
       const nextRow = curRow + dr
       const nextCol = curCol + dc
-      const nextCell = fromRowCol(nextRow, nextCol)
+      const nextCell = fromFloorRowCol(state.mapId, startPos.floor, nextRow, nextCol)
       if (curCell === null || nextCell === null) break
 
       const bnd = getBoundary(state, curCell, nextCell)
       if (bnd) {
-        if (bnd.kind === 'wall') {
+        if (bnd.isWindow) {
+          if (bnd.status < 2) {
+            wallDamage += 1
+            break
+          }
+        } else if (bnd.kind === 'wall') {
           if (bnd.status === 0 || bnd.status === 1) {
             wallDamage += 1
             break
@@ -4079,18 +4739,23 @@ function traceBlastPreview(
     }
   }
 
+  if (isTwoStoryMap(state.mapId) && isStaircaseCell(state.mapId, origin)) {
+    const pair = getStaircasePair(state.mapId, origin)
+    if (pair !== null) hitCells.add(pair)
+  }
+
   return { wallDamage, doorsBlown, hitCells }
 }
 
 function collectFlashoverCells(
-  state: Pick<RoomState, 'boundaries' | 'hazards'>,
+  state: Pick<RoomState, 'boundaries' | 'hazards' | 'mapId'>,
   startCell: number,
 ): Set<number> {
   const ignited = new Set<number>([startCell])
   const queue: number[] = [startCell]
   while (queue.length > 0) {
     const cur = queue.shift()!
-    for (const adj of getAdjacentCells(cur)) {
+    for (const adj of getAdjacentCells(cur, state.mapId)) {
       if (ignited.has(adj)) continue
       if (state.hazards[adj] === 'smoke' && isPassable(getBoundary(state, cur, adj))) {
         ignited.add(adj)
@@ -4146,7 +4811,7 @@ export function analyzeHazardRisk(
 
   for (const cell of interior) {
     const existing = state.hazards[cell]
-    const { row, col } = toRowCol(cell)
+    const { row, col } = toRowCol(cell, state.mapId)
     const hasHotSpot = hotSpotSet.has(cell)
 
     if (existing === 'fire') {
@@ -4191,7 +4856,7 @@ export function analyzeHazardRisk(
 
     const ignitesDirectly =
       existing === 'smoke' ||
-      getAdjacentCells(cell).some(
+      getAdjacentCells(cell, state.mapId).some(
         (adj) => state.hazards[adj] === 'fire' && isPassable(getBoundary(state, cell, adj)),
       )
 
@@ -4268,7 +4933,7 @@ export function analyzeHazardRisk(
   for (const hc of hazmatSet) {
     if (
       state.hazards[hc] === 'smoke' ||
-      getAdjacentCells(hc).some((adj) => state.hazards[adj] === 'fire' && isPassable(getBoundary(state, hc, adj)))
+      getAdjacentCells(hc, state.mapId).some((adj) => state.hazards[adj] === 'fire' && isPassable(getBoundary(state, hc, adj)))
     ) {
       hazmatAtRiskCount += 1
     }

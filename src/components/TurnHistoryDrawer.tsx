@@ -143,14 +143,14 @@ export function TurnHistoryPanel({
   const content = (
     <>
       {/* Segmented category filter bar */}
-      <div className={compact ? 'border-b border-slate-800 px-3 py-2' : 'border-b border-slate-800 px-5 py-3'}>
+      <div className={compact ? 'border-b border-[#2A323D] px-3 py-2' : 'border-b border-[#2A323D] px-5 py-3'}>
         <div
           role="tablist"
           aria-label="Filter turn history by category"
           className={
             compact
-              ? 'grid grid-cols-5 gap-0.5 rounded-lg bg-slate-950/80 p-0.5'
-              : 'flex items-center gap-1 rounded-lg bg-slate-900 p-1'
+              ? 'grid grid-cols-5 gap-0.5 rounded-lg bg-[#0E1116] p-0.5'
+              : 'flex items-center gap-1 rounded-lg bg-[#0E1116] p-1'
           }
         >
           {FILTER_OPTIONS.map((opt) => {
@@ -164,14 +164,14 @@ export function TurnHistoryPanel({
                 aria-label={opt.label}
                 title={opt.label}
                 onClick={() => setFilter(opt.id)}
-                className={`min-w-0 rounded-md text-center transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-400 ${
+                className={`min-w-0 rounded-md text-center transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#F59E0B] ${
                   compact
                     ? 'px-1 py-1 text-[10px] font-semibold tracking-tight'
                     : 'flex-1 px-2 py-1.5 text-xs font-medium'
                 } ${
                   active
-                    ? 'bg-amber-500 text-slate-950 font-bold'
-                    : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
+                    ? 'bg-[#F59E0B] text-slate-950 font-bold'
+                    : 'text-slate-400 hover:bg-[#1E2530] hover:text-slate-100'
                 }`}
               >
                 {compact ? opt.shortLabel : opt.label}
@@ -209,13 +209,13 @@ export function TurnHistoryPanel({
               return (
                 <section
                   key={group.turnNumber}
-                  className="overflow-hidden rounded-lg border border-slate-800 bg-slate-950/45"
+                  className="overflow-hidden rounded-lg border border-[#2A323D] bg-[#0F1319]"
                 >
                   <button
                     type="button"
                     aria-expanded={expanded}
                     onClick={() => handleToggleTurn(group.turnNumber)}
-                    className={`flex w-full items-center justify-between gap-2 text-left transition-colors hover:bg-slate-800/60 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-amber-400 ${
+                    className={`flex w-full items-center justify-between gap-2 text-left transition-colors hover:bg-[#1B222C] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#F59E0B] ${
                       compact ? 'px-2.5 py-2' : 'px-4 py-3'
                     }`}
                   >
@@ -229,7 +229,7 @@ export function TurnHistoryPanel({
                         {label}
                       </span>
                       {isCurrent && (
-                        <span className="text-[10px] font-medium text-amber-300 whitespace-nowrap">
+                        <span className="text-[10px] font-medium text-[#F59E0B] whitespace-nowrap">
                           · Now
                         </span>
                       )}
@@ -241,7 +241,7 @@ export function TurnHistoryPanel({
                   </button>
 
                   {expanded && (
-                    <ul className="divide-y divide-slate-800/75 border-t border-slate-800/80">
+                    <ul className="divide-y divide-[#222933] border-t border-[#2A323D]">
                       {group.entries.map((evt) => {
                         const cat = inferCategory(evt)
                         const meta = CATEGORY_META[cat]
@@ -476,7 +476,7 @@ export function TurnHistoryPanel({
     return (
       <div className={`flex min-h-0 flex-1 flex-col ${className}`}>
         {groups.length > 0 && (
-          <div className="flex items-center justify-between border-b border-slate-800 px-5 py-2 text-xs text-slate-400">
+          <div className="flex items-center justify-between border-b border-[#2A323D] px-5 py-2 text-xs text-slate-400">
             <span className="font-mono tabular-nums">
               {filteredEntries.length} {filteredEntries.length === 1 ? 'action' : 'actions'}
               {' · '}
@@ -485,7 +485,7 @@ export function TurnHistoryPanel({
             <button
               type="button"
               onClick={handleToggleAll}
-              className="rounded-md px-2 py-1 text-xs font-medium text-slate-300 transition-colors hover:bg-slate-800 hover:text-slate-100 whitespace-nowrap"
+              className="rounded-md px-2 py-1 text-xs font-medium text-slate-300 transition-colors hover:bg-[#1E2530] hover:text-slate-100 whitespace-nowrap"
             >
               {allExpanded ? 'Collapse All' : 'Expand All'}
             </button>
@@ -499,11 +499,11 @@ export function TurnHistoryPanel({
   return (
     <section
       aria-label="Turn history log"
-      className={`flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900/75 ${className}`}
+      className={`flex flex-col overflow-hidden rounded-xl border border-[#2A323D] bg-[#161B22]/96 ${className}`}
     >
-      <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-3.5 py-2.5">
+      <div className="flex items-center justify-between gap-2 border-b border-[#2A323D] px-3.5 py-2.5">
         <div className="flex items-center gap-1.5 min-w-0">
-          <History className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+          <History className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" aria-hidden="true" />
           <h2 className="truncate text-xs font-semibold tracking-wide text-slate-100">
             Turn History
           </h2>
@@ -517,7 +517,7 @@ export function TurnHistoryPanel({
           <button
             type="button"
             onClick={handleToggleAll}
-            className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-300 transition-colors hover:bg-slate-800 hover:text-slate-100 whitespace-nowrap"
+            className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-300 transition-colors hover:bg-[#1E2530] hover:text-slate-100 whitespace-nowrap"
           >
             {allExpanded ? 'Collapse' : 'Expand'}
           </button>
@@ -578,15 +578,16 @@ export default function TurnHistoryDrawer({
         role="dialog"
         aria-modal="true"
         aria-label="Turn history log"
-        className={`fixed inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-slate-800 bg-slate-950/95 shadow-2xl transition-transform duration-200 ease-out motion-reduce:transition-none ${
+        className={`fixed inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-[#2A323D] bg-[#161B22]/98 shadow-2xl transition-transform duration-200 ease-out motion-reduce:transition-none ${
           open ? 'translate-x-0' : 'translate-x-full'
         }`}
       >
-        <header className="flex items-start justify-between gap-3 border-b border-slate-800 px-5 py-4">
+        <div className="cmd-hazard-stripe-h h-1 w-full shrink-0" aria-hidden="true" />
+        <header className="flex items-start justify-between gap-3 border-b border-[#2A323D] px-5 py-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <History className="h-4 w-4 text-amber-400" aria-hidden="true" />
-              <h2 className="font-display text-xl font-bold tracking-tight text-slate-50">
+              <History className="h-4 w-4 text-[#F59E0B]" aria-hidden="true" />
+              <h2 className="font-display text-xl font-bold uppercase tracking-wide text-slate-50">
                 Turn History
               </h2>
             </div>
@@ -596,7 +597,7 @@ export default function TurnHistoryDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close turn history"
-            className="shrink-0 rounded-md border border-slate-700 p-1.5 text-slate-300 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-slate-50 focus-visible:outline-2 focus-visible:outline-amber-400"
+            className="shrink-0 rounded-md border border-[#2A323D] bg-[#0F1319] p-1.5 text-slate-300 transition-colors hover:border-slate-500 hover:bg-[#1E2530] hover:text-slate-50 focus-visible:outline-2 focus-visible:outline-[#F59E0B]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -604,12 +605,12 @@ export default function TurnHistoryDrawer({
 
         <TurnHistoryPanel entries={entries} currentTurn={currentTurn} />
 
-        <footer className="flex items-center justify-between border-t border-slate-800 px-5 py-3 text-[11px] text-slate-400">
+        <footer className="flex items-center justify-between border-t border-[#2A323D] bg-[#0F1319]/70 px-5 py-3 text-[11px] text-slate-400">
           <span>
-            Press <kbd className="rounded border border-slate-700 px-1 font-mono text-[10px] text-slate-300">H</kbd> to toggle
+            Press <kbd className="rounded border border-[#2A323D] bg-[#161B22] px-1 font-mono text-[10px] text-slate-300">H</kbd> to toggle
           </span>
           <span>
-            <kbd className="rounded border border-slate-700 px-1 font-mono text-[10px] text-slate-300">Esc</kbd> to close
+            <kbd className="rounded border border-[#2A323D] bg-[#161B22] px-1 font-mono text-[10px] text-slate-300">Esc</kbd> to close
           </span>
         </footer>
       </aside>

@@ -18,14 +18,17 @@ import {
 import {
   AMBULANCE_CELLS,
   AP_COSTS,
-  BOARD_COLS,
-  BOARD_ROWS,
-  BOARD_SIZE,
   getAmbulanceSpotConfig,
   getAmbulanceSpotsForMap,
+  getBoardDims,
+  getCellFloor,
   getEngineSpotConfig,
   getEngineSpotsForMap,
+  getStaircaseLabel,
+  getStaircasePair,
   isCellInQuadrant,
+  isTwoStoryMap,
+  TWO_STORY_FLOOR_SIZE,
   VICTIM_LABELS,
 } from '@/shared/constants'
 import {
@@ -48,6 +51,7 @@ import {
   getMoveBudget,
   getPendingVehiclePlacement,
   getPlayerRole,
+  hasPortableLadderAt,
   isAdjacent,
   isBoundaryAdjacentToCell,
   isElevatorCell,
@@ -64,6 +68,8 @@ import {
   isExplosivePhase,
   type StepHighlightOverlay,
 } from '@/shared/resolution'
+import { playSound } from '@/lib/audio'
+import { loadMuted } from '@/lib/storage'
 import type { Boundary, GameAction, RoomState, Victim } from '@/shared/types'
 import { AvatarImg } from './AvatarPicker'
 import BoardRoomsLayer, { getRoomLabelForCell } from './BoardRoomsLayer'
@@ -88,6 +94,7 @@ export interface GameBoardProps {
   fitViewport?: boolean
   reticleCell?: number | null
   reticleTone?: 'danger' | 'fire' | 'warning' | 'smoke' | null
+  floor?: 0 | 1
 }
 
 function VictimToken({
@@ -379,6 +386,72 @@ function BoundaryEdge({
 }) {
   const isEast = orientation === 'east'
 
+  if (boundary.kind === 'wall' && boundary.isWindow) {
+    const basePos = isEast
+      ? 'top-[6%] bottom-[6%] -right-[9px] w-[18px]'
+      : 'left-[6%] right-[6%] -bottom-[9px] h-[18px]'
+    const visual =
+      boundary.status === 0
+        ? 'border border-sky-200/95 shadow-[0_1px_5px_rgba(2,132,199,0.55)]'
+        : boundary.status === 1
+          ? 'bg-sky-950/30 border border-dashed border-sky-300/90'
+          : 'bg-stone-900/25 border border-dashed border-sky-400/55'
+    const label =
+      boundary.status === 0
+        ? 'Closed window (1-hit wall) — click to open (1 AP)'
+        : boundary.status === 1
+          ? 'Open window (1-hit wall) — click to close (1 AP)'
+          : 'Destroyed window'
+
+    return (
+      <button
+        type="button"
+        disabled={boundary.status === 2}
+        onClick={(e) => {
+          e.stopPropagation()
+          onClick()
+        }}
+        title={label}
+        aria-label={label}
+        className={`group/edge absolute z-30 flex items-center justify-center focus-visible:outline-2 focus-visible:outline-sky-300 ${basePos} ${
+          interactive ? 'cursor-pointer' : 'cursor-default'
+        }`}
+      >
+        <span
+          className={`relative block rounded-[2px] transition-all ${
+            isEast ? 'h-full w-[8px]' : 'h-[8px] w-full'
+          } ${visual} ${
+            stepHighlighted
+              ? 'ring-[3px] ring-red-400 shadow-[0_0_12px_rgba(248,113,113,0.95)]'
+              : interactive
+                ? 'ring-2 ring-sky-300'
+                : ''
+          }`}
+          style={
+            boundary.status === 0
+              ? {
+                  backgroundImage:
+                    'repeating-linear-gradient(135deg, #38bdf8 0px, #38bdf8 3px, #1d4ed8 3px, #1d4ed8 6px)',
+                }
+              : undefined
+          }
+        />
+        {interactive && (
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute -top-4 left-1/2 -translate-x-1/2 rounded border bg-slate-950/95 px-1.5 py-px font-mono text-[10px] font-semibold leading-tight whitespace-nowrap opacity-0 shadow transition-opacity group-hover/edge:opacity-100 group-focus-visible/edge:opacity-100 ${
+              isCommandDoor
+                ? 'border-sky-300/80 text-sky-100'
+                : 'border-sky-400/80 text-sky-200'
+            }`}
+          >
+            {isCommandDoor ? 'Cmd 1' : boundary.status === 0 ? 'Open 1' : 'Close 1'}
+          </span>
+        )}
+      </button>
+    )
+  }
+
   if (boundary.kind === 'wall') {
     const wallType = boundary.wallType ?? 'standard'
     const isReinforced = wallType === 'reinforced'
@@ -483,7 +556,7 @@ function BoundaryEdge({
         {interactive && (
           <span
             aria-hidden="true"
-            className={`pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded border bg-slate-950/92 px-1 py-px font-mono text-[9px] font-semibold leading-tight whitespace-nowrap opacity-0 shadow transition-opacity group-hover/edge:opacity-100 group-focus-visible/edge:opacity-100 ${
+            className={`pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded border bg-slate-950/95 px-1.5 py-px font-mono text-[10px] font-semibold leading-tight whitespace-nowrap opacity-0 shadow transition-opacity group-hover/edge:opacity-100 group-focus-visible/edge:opacity-100 ${
               isRepairWall
                 ? 'border-emerald-400/80 text-emerald-200'
                 : 'border-amber-400/80 text-amber-200'
@@ -586,7 +659,7 @@ function BoundaryEdge({
       {interactive && (
         <span
           aria-hidden="true"
-          className={`pointer-events-none absolute -top-4 left-1/2 -translate-x-1/2 rounded border bg-slate-950/92 px-1 py-px font-mono text-[9px] font-semibold leading-tight whitespace-nowrap opacity-0 shadow transition-opacity group-hover/edge:opacity-100 group-focus-visible/edge:opacity-100 ${
+          className={`pointer-events-none absolute -top-4 left-1/2 -translate-x-1/2 rounded border bg-slate-950/95 px-1.5 py-px font-mono text-[10px] font-semibold leading-tight whitespace-nowrap opacity-0 shadow transition-opacity group-hover/edge:opacity-100 group-focus-visible/edge:opacity-100 ${
             isCommandDoor
               ? 'border-sky-300/80 text-sky-100'
               : isElevatorDoor
@@ -617,6 +690,7 @@ export default function GameBoard({
   fitViewport = false,
   reticleCell = null,
   reticleTone = null,
+  floor = 0,
 }: GameBoardProps) {
   const [internalMode, setInternalMode] = useState<InteractionMode>('auto')
   const [hoveredPlaceSpot, setHoveredPlaceSpot] = useState<string | null>(null)
@@ -626,6 +700,19 @@ export default function GameBoard({
   const prevVictimsRef = useRef<Map<number, { status: Victim['status']; location: number | null }>>(new Map())
   const flashTimersRef = useRef<number[]>([])
 
+  const isTwoStory = isTwoStoryMap(room.mapId)
+  const dims = getBoardDims(room.mapId)
+  const boardCols = dims.cols
+  const boardRows = dims.rows
+  const floorIndex: 0 | 1 = isTwoStory ? floor : 0
+  const cellOffset = isTwoStory ? floorIndex * TWO_STORY_FLOOR_SIZE : 0
+  const floorCellCount = boardCols * boardRows
+  const cellW = 100 / boardCols
+  const cellH = 100 / boardRows
+  const floorBadge = isTwoStory
+    ? `${room.mapId === 'villa' ? 'A' : 'B'}${floorIndex + 1}`
+    : null
+
   useEffect(() => {
     if (!fitViewport) {
       setFittedWidth(null)
@@ -633,22 +720,23 @@ export default function GameBoard({
     }
     const el = stageRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
+    const aspect = boardCols / boardRows
     const updateSize = () => {
       const availW = el.clientWidth
       const availH = el.clientHeight
       if (availW <= 0 || availH <= 0) return
-      // Reserve frame padding + border (16px) so the 10:8 board never clips
+      // Reserve frame padding + border (16px) so the board never clips
       const pad = 16
       const maxW = Math.max(240, availW - pad)
-      const maxH = Math.max(192, availH - pad)
-      const w = Math.floor(Math.min(maxW, maxH * 1.25))
+      const maxH = Math.max(180, availH - pad)
+      const w = Math.floor(Math.min(maxW, maxH * aspect))
       setFittedWidth(w)
     }
     updateSize()
     const observer = new ResizeObserver(updateSize)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [fitViewport])
+  }, [fitViewport, boardCols, boardRows])
 
   useEffect(() => {
     return () => {
@@ -699,6 +787,25 @@ export default function GameBoard({
     }, 2250)
     flashTimersRef.current.push(timer)
   }, [room.victims, room.phase, room.revision])
+
+  const [rejectedCell, setRejectedCell] = useState<number | null>(null)
+  const rejectTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (rejectTimerRef.current !== null) window.clearTimeout(rejectTimerRef.current)
+    }
+  }, [])
+
+  const triggerReject = (cellNum: number) => {
+    playSound('error', loadMuted())
+    setRejectedCell(cellNum)
+    if (rejectTimerRef.current !== null) window.clearTimeout(rejectTimerRef.current)
+    rejectTimerRef.current = window.setTimeout(() => {
+      setRejectedCell(null)
+      rejectTimerRef.current = null
+    }, 260)
+  }
 
   const mode = controlledMode ?? internalMode
   const setMode = (next: InteractionMode) => {
@@ -800,22 +907,36 @@ export default function GameBoard({
     if (interactionLocked) return
     if (!activePlayer || !isMyTurn || room.phase !== 'playing') return
     if (pendingVehicle || isKnockedDown) return
-    if (isRestrictedCell(room.mapId, cellNum)) return
+    if (isRestrictedCell(room.mapId, cellNum)) {
+      triggerReject(cellNum)
+      return
+    }
 
     if (needsPlacement) {
+      if (!isValidStartingCell(cellNum, room.mapId)) {
+        triggerReject(cellNum)
+        return
+      }
       onAction({ type: 'PLACE_PLAYER', location: cellNum })
       return
     }
 
     if (commandTarget) {
+      const isVerticalCross =
+        isTwoStory &&
+        (getStaircasePair(room.mapId, commandTarget.location) === cellNum ||
+          (Math.abs(commandTarget.location - cellNum) === TWO_STORY_FLOOR_SIZE &&
+            hasPortableLadderAt(room, commandTarget.location)))
       if (
         commandTarget.location !== -1 &&
-        isAdjacent(commandTarget.location, cellNum) &&
-        isPassable(room.boundaries[boundaryKey(commandTarget.location, cellNum)]) &&
+        isAdjacent(commandTarget.location, cellNum, room.mapId, room.ladders) &&
+        (isVerticalCross || isPassable(room.boundaries[boundaryKey(commandTarget.location, cellNum)])) &&
         room.hazards[cellNum] !== 'fire'
       ) {
         onAction({ type: 'COMMAND_MOVE', targetPlayerId: commandTarget.id, location: cellNum })
         if (commandBudget <= 1) onCommandDone?.()
+      } else {
+        triggerReject(cellNum)
       }
       return
     }
@@ -849,7 +970,7 @@ export default function GameBoard({
       onAction({
         type: 'EXTINGUISH',
         location: cellNum,
-        full: hazard === 'fire' && activePlayer.ap >= extCosts.removeFire,
+        full: hazard === 'fire' && extBudget >= extCosts.removeFire,
       })
       return
     }
@@ -857,7 +978,7 @@ export default function GameBoard({
       onAction({
         type: 'EXTINGUISH',
         location: cellNum,
-        full: hazard === 'fire' && activePlayer.ap >= extCosts.removeFire,
+        full: hazard === 'fire' && extBudget >= extCosts.removeFire,
       })
       return
     }
@@ -904,7 +1025,7 @@ export default function GameBoard({
             >
               <Footprints className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="tabular-nums">Move {moveCost} AP</span>
-              <kbd className="hidden rounded border border-slate-600/80 px-1 font-mono text-[9px] text-slate-300 sm:inline">
+              <kbd className="hidden rounded border border-slate-500/80 px-1 font-mono text-[10px] text-slate-200 sm:inline">
                 1
               </kbd>
             </button>
@@ -928,7 +1049,7 @@ export default function GameBoard({
             >
               <Droplets className="h-3.5 w-3.5" aria-hidden="true" />
               Douse {extCosts.smoke} AP
-              <kbd className="hidden rounded border border-slate-600/80 px-1 font-mono text-[9px] text-slate-300 sm:inline">
+              <kbd className="hidden rounded border border-slate-500/80 px-1 font-mono text-[10px] text-slate-200 sm:inline">
                 2
               </kbd>
             </button>
@@ -952,7 +1073,7 @@ export default function GameBoard({
             >
               <Droplets className="h-3.5 w-3.5" aria-hidden="true" />
               Clear Fire {extCosts.removeFire} AP
-              <kbd className="hidden rounded border border-slate-600/80 px-1 font-mono text-[9px] text-slate-300 sm:inline">
+              <kbd className="hidden rounded border border-slate-500/80 px-1 font-mono text-[10px] text-slate-200 sm:inline">
                 3
               </kbd>
             </button>
@@ -1050,16 +1171,22 @@ export default function GameBoard({
         }
       >
         <div
-          className={`relative isolate z-0 mx-auto grid aspect-[10/8] overflow-hidden rounded-lg border-2 shadow-[0_18px_50px_rgba(0,0,0,0.72),0_0_0_1px_rgba(245,158,11,0.16)] ${
+          className={`relative isolate z-0 mx-auto grid overflow-hidden rounded-lg border-2 shadow-[0_18px_50px_rgba(0,0,0,0.72),0_0_0_1px_rgba(245,158,11,0.16)] ${
+            isTwoStory ? 'aspect-[8/6]' : 'aspect-[10/8]'
+          } ${
             fitViewport
-              ? 'w-full min-w-[520px] xl:min-w-0 border-[#4A3B2B]'
-              : 'w-full min-w-[540px] max-w-[780px] border-stone-600/80 shadow-inner'
+              ? isTwoStory
+                ? 'w-full min-w-[320px] xl:min-w-0 border-[#4A3B2B]'
+                : 'w-full min-w-[520px] xl:min-w-0 border-[#4A3B2B]'
+              : isTwoStory
+                ? 'w-full min-w-[340px] max-w-[680px] border-stone-600/80 shadow-inner'
+                : 'w-full min-w-[540px] max-w-[780px] border-stone-600/80 shadow-inner'
           }`}
           style={{
             ...(fitViewport && fittedWidth
               ? { width: `${fittedWidth}px`, maxWidth: '100%' }
               : {}),
-            gridTemplateColumns: `repeat(${BOARD_COLS}, minmax(0, 1fr))`,
+            gridTemplateColumns: `repeat(${boardCols}, minmax(0, 1fr))`,
             backgroundColor:
               room.mapId === 'beach'
                 ? '#dbc69f'
@@ -1067,16 +1194,76 @@ export default function GameBoard({
                   ? '#475569'
                   : isHighRise
                     ? '#1e293b'
-                    : '#5f7f48',
+                    : isTwoStory
+                      ? floorIndex === 1
+                        ? '#8fa8c2'
+                        : '#334155'
+                      : '#5f7f48',
             backgroundImage:
               'repeating-linear-gradient(90deg, rgba(255,255,255,0.045) 0%, rgba(255,255,255,0.045) 10%, rgba(0,0,0,0.04) 10%, rgba(0,0,0,0.04) 20%)',
           }}
         >
           {/* Layer 1: Modular realistic room interiors & map-themed exterior */}
-          <BoardRoomsLayer mapId={room.mapId} />
+          <BoardRoomsLayer mapId={room.mapId} floor={floorIndex} />
 
-          {/* Layer 1.25: Red dashed Deck Gun quadrant outlines (Ranch House, Beach House, Brownstone & High Rise, Q0–Q3 wrapping Engine bays) */}
-          {isExperienced && (room.mapId === 'classic' || room.mapId === 'beach' || room.mapId === 'brownstone' || room.mapId === 'highrise') && (
+          {/* Floor code badge (A1/A2/B1/B2) for 2nd Story expansion boards */}
+          {floorBadge && (
+            <div
+              aria-label={`Floor ${floorBadge} — ${floorIndex === 0 ? 'Ground Floor' : 'Second Floor'}`}
+              className="pointer-events-none absolute top-1.5 right-1.5 z-[6] inline-flex items-center gap-1 rounded border border-sky-200/60 bg-slate-950/88 px-1.5 py-0.5 shadow-md"
+            >
+              <span className="font-mono text-[10px] font-black tracking-wider text-sky-200">
+                {floorBadge}
+              </span>
+              <span className="hidden text-[10px] font-semibold uppercase tracking-wide text-slate-300 sm:inline">
+                {floorIndex === 0 ? 'Ground' : '2nd'}
+              </span>
+            </div>
+          )}
+
+          {/* Layer 1.25: Red dashed Deck Gun outlines (half-boards on 2nd Story; Q0–Q3 on single-floor maps) */}
+          {isExperienced && isTwoStory && (
+            <svg
+              viewBox="0 0 80 60"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[4] h-full w-full"
+            >
+              {[
+                { q: 0 as const, points: '0,10 40,10 40,50 10,50 10,30 0,30', labelX: 12.2, labelY: 13.8 },
+                { q: 1 as const, points: '40,0 60,0 60,10 70,10 70,50 40,50', labelX: 42.2, labelY: 13.8 },
+              ].map(({ q, points, labelX, labelY }) => {
+                const isActive =
+                  hoveredEngineSpotCfg?.quadrant === q ||
+                  pendingShot?.quadrant === q
+                return (
+                  <g key={q}>
+                    <polygon
+                      points={points}
+                      fill={isActive ? 'rgba(220,38,38,0.09)' : 'none'}
+                      stroke={isActive ? 'rgba(248,113,113,0.95)' : 'rgba(220,38,38,0.62)'}
+                      strokeWidth={isActive ? 0.56 : 0.36}
+                      strokeDasharray="1.8 1.2"
+                      strokeLinejoin="round"
+                    />
+                    {isActive && (
+                      <text
+                        x={labelX}
+                        y={labelY}
+                        fill="rgba(254,202,202,0.95)"
+                        fontSize="2.7"
+                        fontWeight="800"
+                        fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                      >
+                        {q === 0 ? 'Left' : 'Right'}
+                      </text>
+                    )}
+                  </g>
+                )
+              })}
+            </svg>
+          )}
+          {isExperienced && !isTwoStory && (room.mapId === 'classic' || room.mapId === 'beach' || room.mapId === 'brownstone' || room.mapId === 'highrise') && (
             <svg
               viewBox="0 0 100 80"
               preserveAspectRatio="none"
@@ -1135,26 +1322,28 @@ export default function GameBoard({
             </svg>
           )}
 
-          {/* Layer 1.5: Exact 2-cell Emergency Vehicles overlay (non-blocking, below firefighter tokens) */}
-          {isExperienced && engineConfig && (
+          {/* Layer 1.5: Exact Emergency Vehicles overlay (Ground Floor only on 2nd Story maps) */}
+          {floorIndex === 0 && isExperienced && engineConfig && (
             (() => {
-              const r = Math.floor(engineConfig.cells[0] / BOARD_COLS)
-              const c = engineConfig.cells[0] % BOARD_COLS
+              const r = Math.floor(engineConfig.cells[0] / boardCols)
+              const c = engineConfig.cells[0] % boardCols
               const isHoriz = engineConfig.orientation === 'horizontal'
+              const span = engineConfig.cells.length
               return (
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute z-[5] flex items-center justify-center transition-all duration-200"
                   style={{
-                    left: `${c * 10}%`,
-                    top: `${r * 12.5}%`,
-                    width: isHoriz ? '20%' : '10%',
-                    height: isHoriz ? '12.5%' : '25%',
+                    left: `${c * cellW}%`,
+                    top: `${r * cellH}%`,
+                    width: `${(isHoriz ? span : 1) * cellW}%`,
+                    height: `${(isHoriz ? 1 : span) * cellH}%`,
                   }}
                 >
                   <img
                     src="/images/vehicles/fire_engine_top.png"
                     alt=""
+                    referrerPolicy="no-referrer"
                     className={`pointer-events-none object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.75)] transition-transform duration-200 ${
                       isHoriz ? 'h-[96%] w-[98%]' : 'absolute top-1/2 left-1/2 h-[48%] w-[196%] max-w-none'
                     }`}
@@ -1168,20 +1357,22 @@ export default function GameBoard({
               )
             })()
           )}
-          {isExperienced && ambulanceConfig && (
+          {floorIndex === 0 && isExperienced && ambulanceConfig && (
             (() => {
-              const r = Math.floor(ambulanceConfig.cells[0] / BOARD_COLS)
-              const c = ambulanceConfig.cells[0] % BOARD_COLS
+              const r = Math.floor(ambulanceConfig.cells[0] / boardCols)
+              const c = ambulanceConfig.cells[0] % boardCols
               const isHoriz = ambulanceConfig.orientation === 'horizontal'
+              const span = ambulanceConfig.cells.length
+              const isSingleCell = span === 1
               return (
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute z-[5] flex items-center justify-center transition-all duration-200"
                   style={{
-                    left: `${c * 10}%`,
-                    top: `${r * 12.5}%`,
-                    width: isHoriz ? '20%' : '10%',
-                    height: isHoriz ? '12.5%' : '25%',
+                    left: `${c * cellW}%`,
+                    top: `${r * cellH}%`,
+                    width: `${(isHoriz ? span : 1) * cellW}%`,
+                    height: `${(isHoriz ? 1 : span) * cellH}%`,
                   }}
                 >
                   <img
@@ -1189,12 +1380,17 @@ export default function GameBoard({
                     alt=""
                     referrerPolicy="no-referrer"
                     className={`pointer-events-none object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.75)] transition-transform duration-200 ${
-                      isHoriz ? 'h-[94%] w-[94%]' : 'absolute top-1/2 left-1/2 h-[47%] w-[188%] max-w-none'
+                      isSingleCell
+                        ? 'h-[88%] w-[88%]'
+                        : isHoriz
+                          ? 'h-[94%] w-[94%]'
+                          : 'absolute top-1/2 left-1/2 h-[47%] w-[188%] max-w-none'
                     }`}
                     style={{
-                      transform: isHoriz
-                        ? `rotate(${ambulanceConfig.rotationDeg}deg)`
-                        : `translate(-50%, -50%) rotate(${ambulanceConfig.rotationDeg}deg)`,
+                      transform:
+                        isSingleCell || isHoriz
+                          ? `rotate(${ambulanceConfig.rotationDeg}deg)`
+                          : `translate(-50%, -50%) rotate(${ambulanceConfig.rotationDeg}deg)`,
                     }}
                   />
                 </div>
@@ -1202,18 +1398,20 @@ export default function GameBoard({
             })()
           )}
 
-          {/* Layer 1.6: Interactive on-board dashed glowing vehicle placement bays */}
-          {pendingVehicle === 'engine' &&
+          {/* Layer 1.6: Interactive on-board dashed glowing vehicle placement bays (Ground Floor only) */}
+          {floorIndex === 0 &&
+            pendingVehicle === 'engine' &&
             mapEngineSpots.map((spot) => {
-              const r = Math.floor(spot.cells[0] / BOARD_COLS)
-              const c = spot.cells[0] % BOARD_COLS
+              const r = Math.floor(spot.cells[0] / boardCols)
+              const c = spot.cells[0] % boardCols
               const isHoriz = spot.orientation === 'horizontal'
+              const span = spot.cells.length
               const isHovered = isMyTurn && hoveredPlaceSpot === spot.id
               const style = {
-                left: `${c * 10}%`,
-                top: `${r * 12.5}%`,
-                width: isHoriz ? '20%' : '10%',
-                height: isHoriz ? '12.5%' : '25%',
+                left: `${c * cellW}%`,
+                top: `${r * cellH}%`,
+                width: `${(isHoriz ? span : 1) * cellW}%`,
+                height: `${(isHoriz ? 1 : span) * cellH}%`,
               }
               if (!isMyTurn) {
                 return (
@@ -1224,7 +1422,7 @@ export default function GameBoard({
                     className="pointer-events-none absolute z-[25] flex items-center justify-center rounded-md border-2 border-dashed border-orange-300/45 bg-orange-500/12"
                   >
                     <span className="rounded bg-slate-950/75 px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-orange-200/80 whitespace-nowrap">
-                      Engine · Q{spot.quadrant}
+                      {isTwoStory ? spot.shortLabel : `Engine · Q${spot.quadrant}`}
                     </span>
                   </div>
                 )
@@ -1254,6 +1452,7 @@ export default function GameBoard({
                     <img
                       src="/images/vehicles/fire_engine_top.png"
                       alt=""
+                      referrerPolicy="no-referrer"
                       className={`pointer-events-none object-contain opacity-70 drop-shadow-[0_4px_10px_rgba(0,0,0,0.8)] ${
                         isHoriz ? 'h-[96%] w-[98%]' : 'absolute top-1/2 left-1/2 h-[48%] w-[196%] max-w-none'
                       }`}
@@ -1265,24 +1464,27 @@ export default function GameBoard({
                     />
                   ) : (
                     <span className="pointer-events-none rounded border border-orange-300/65 bg-slate-950/88 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-orange-100 shadow whitespace-nowrap">
-                      {isHoriz ? `Engine · Q${spot.quadrant}` : `Q${spot.quadrant}`}
+                      {isTwoStory ? spot.shortLabel : isHoriz ? `Engine · Q${spot.quadrant}` : `Q${spot.quadrant}`}
                     </span>
                   )}
                 </button>
               )
             })}
-          {pendingVehicle === 'ambulance' &&
+          {floorIndex === 0 &&
+            pendingVehicle === 'ambulance' &&
             !isHighRise &&
             mapAmbulanceSpots.map((spot) => {
-              const r = Math.floor(spot.cells[0] / BOARD_COLS)
-              const c = spot.cells[0] % BOARD_COLS
+              const r = Math.floor(spot.cells[0] / boardCols)
+              const c = spot.cells[0] % boardCols
               const isHoriz = spot.orientation === 'horizontal'
+              const span = spot.cells.length
+              const isSingleCell = span === 1
               const isHovered = isMyTurn && hoveredPlaceSpot === spot.id
               const style = {
-                left: `${c * 10}%`,
-                top: `${r * 12.5}%`,
-                width: isHoriz ? '20%' : '10%',
-                height: isHoriz ? '12.5%' : '25%',
+                left: `${c * cellW}%`,
+                top: `${r * cellH}%`,
+                width: `${(isHoriz ? span : 1) * cellW}%`,
+                height: `${(isHoriz ? 1 : span) * cellH}%`,
               }
               if (!isMyTurn) {
                 return (
@@ -1293,7 +1495,7 @@ export default function GameBoard({
                     className="pointer-events-none absolute z-[25] flex items-center justify-center rounded-md border-2 border-dashed border-sky-300/45 bg-sky-500/10"
                   >
                     <span className="rounded bg-slate-950/75 px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-sky-200/75 whitespace-nowrap">
-                      Amb · {spot.shortLabel}
+                      {isSingleCell ? spot.shortLabel : `Amb · ${spot.shortLabel}`}
                     </span>
                   </div>
                 )
@@ -1325,42 +1527,50 @@ export default function GameBoard({
                       alt=""
                       referrerPolicy="no-referrer"
                       className={`pointer-events-none object-contain opacity-70 drop-shadow-[0_4px_10px_rgba(0,0,0,0.8)] ${
-                        isHoriz ? 'h-[94%] w-[94%]' : 'absolute top-1/2 left-1/2 h-[47%] w-[188%] max-w-none'
+                        isSingleCell
+                          ? 'h-[88%] w-[88%]'
+                          : isHoriz
+                            ? 'h-[94%] w-[94%]'
+                            : 'absolute top-1/2 left-1/2 h-[47%] w-[188%] max-w-none'
                       }`}
                       style={{
-                        transform: isHoriz
-                          ? `rotate(${spot.rotationDeg}deg)`
-                          : `translate(-50%, -50%) rotate(${spot.rotationDeg}deg)`,
+                        transform:
+                          isSingleCell || isHoriz
+                            ? `rotate(${spot.rotationDeg}deg)`
+                            : `translate(-50%, -50%) rotate(${spot.rotationDeg}deg)`,
                       }}
                     />
                   ) : (
                     <span className="pointer-events-none rounded border border-sky-300/60 bg-slate-950/88 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-sky-100 shadow whitespace-nowrap">
-                      {isHoriz ? `Amb · ${spot.shortLabel}` : spot.shortLabel}
+                      {isSingleCell ? spot.shortLabel : isHoriz ? `Amb · ${spot.shortLabel}` : spot.shortLabel}
                     </span>
                   )}
                 </button>
               )
             })}
 
-          {/* Layer 2 & 3: Interactive 8x10 cells */}
-          {Array.from({ length: BOARD_SIZE }, (_, cellNum) => {
-            const inside = isInsideBuilding(cellNum)
+          {/* Layer 2 & 3: Interactive floor cells */}
+          {Array.from({ length: floorCellCount }, (_, idx) => {
+            const cellNum = cellOffset + idx
+            const inside = isInsideBuilding(cellNum, room.mapId)
             const outside = !inside && !isRestrictedCell(room.mapId, cellNum)
             const restricted = isRestrictedCell(room.mapId, cellNum)
             const isElevator = isElevatorCell(room.mapId, cellNum)
             const elevatorDestroyed = isElevator && isElevatorDestroyed(room, cellNum)
             const elevatorInLobby = isElevator && isElevatorInLobby(room, cellNum)
+            const stairLabel = isTwoStory ? getStaircaseLabel(room.mapId, cellNum) : null
+            const hasPortableLadder = isTwoStory && outside && hasPortableLadderAt(room, cellNum)
             const hazard = room.hazards[cellNum]
-            const isAmbulance = ambulanceCells.includes(cellNum)
-            const isEngine = engineCells.includes(cellNum)
+            const isAmbulance = floorIndex === 0 && ambulanceCells.includes(cellNum)
+            const isEngine = floorIndex === 0 && engineCells.includes(cellNum)
             const isHotSpot = isExperienced && room.hotSpots.includes(cellNum)
             const isHazmat = isExperienced && room.hazmatCells.includes(cellNum)
-            const col = cellNum % BOARD_COLS
-            const row = Math.floor(cellNum / BOARD_COLS)
-            const roomLabel = inside ? getRoomLabelForCell(row, col, room.mapId) : undefined
+            const col = idx % boardCols
+            const row = Math.floor(idx / boardCols)
+            const roomLabel = inside ? getRoomLabelForCell(row, col, room.mapId, floorIndex) : undefined
 
-            const eastBnd = col < BOARD_COLS - 1 ? room.boundaries[boundaryKey(cellNum, cellNum + 1)] : undefined
-            const southBnd = row < 7 ? room.boundaries[boundaryKey(cellNum, cellNum + BOARD_COLS)] : undefined
+            const eastBnd = col < boardCols - 1 ? room.boundaries[boundaryKey(cellNum, cellNum + 1)] : undefined
+            const southBnd = row < boardRows - 1 ? room.boundaries[boundaryKey(cellNum, cellNum + boardCols)] : undefined
 
             const occupants = room.players.filter((p) => p.location === cellNum)
             const cellVictims = room.victims.filter(
@@ -1368,12 +1578,19 @@ export default function GameBoard({
             )
             const victim = cellVictims[0]
 
+            const isCmdVerticalCross = Boolean(
+              commandTarget &&
+                isTwoStory &&
+                (getStaircasePair(room.mapId, commandTarget.location) === cellNum ||
+                  (Math.abs(commandTarget.location - cellNum) === TWO_STORY_FLOOR_SIZE &&
+                    hasPortableLadderAt(room, commandTarget.location))),
+            )
             const isCommandMoveCell = Boolean(
               commandTarget &&
                 commandTarget.location !== -1 &&
                 commandBudget >= 1 &&
-                isAdjacent(commandTarget.location, cellNum) &&
-                isPassable(room.boundaries[boundaryKey(commandTarget.location, cellNum)]) &&
+                isAdjacent(commandTarget.location, cellNum, room.mapId, room.ladders) &&
+                (isCmdVerticalCross || isPassable(room.boundaries[boundaryKey(commandTarget.location, cellNum)])) &&
                 room.hazards[cellNum] !== 'fire',
             )
             const isLobbyDest = lobbyDestinations.has(cellNum)
@@ -1409,17 +1626,18 @@ export default function GameBoard({
             const inEngineZone = Boolean(
               isExperienced &&
                 (hoveredEngineSpotCfg
-                  ? isCellInQuadrant(cellNum, hoveredEngineSpotCfg.quadrant)
+                  ? isCellInQuadrant(cellNum, hoveredEngineSpotCfg.quadrant, room.mapId)
                   : engineConfig &&
                     (pendingShot
-                      ? isCellInQuadrant(cellNum, pendingShot.quadrant)
-                      : canRollDeckGun && isCellInQuadrant(cellNum, engineConfig.quadrant))),
+                      ? isCellInQuadrant(cellNum, pendingShot.quadrant, room.mapId)
+                      : canRollDeckGun && isCellInQuadrant(cellNum, engineConfig.quadrant, room.mapId))),
             )
 
             const eastCommandDoor = Boolean(
               commandTarget &&
                 commandBudget >= 1 &&
-                eastBnd?.kind === 'door' &&
+                eastBnd &&
+                (eastBnd.kind === 'door' || eastBnd.isWindow) &&
                 eastBnd.status !== 2 &&
                 commandTarget.location !== -1 &&
                 isBoundaryAdjacentToCell(eastBnd, commandTarget.location),
@@ -1427,7 +1645,8 @@ export default function GameBoard({
             const southCommandDoor = Boolean(
               commandTarget &&
                 commandBudget >= 1 &&
-                southBnd?.kind === 'door' &&
+                southBnd &&
+                (southBnd.kind === 'door' || southBnd.isWindow) &&
                 southBnd.status !== 2 &&
                 commandTarget.location !== -1 &&
                 isBoundaryAdjacentToCell(southBnd, commandTarget.location),
@@ -1438,6 +1657,7 @@ export default function GameBoard({
                 activePlayer &&
                 !commandTarget &&
                 eastBnd?.kind === 'wall' &&
+                !eastBnd.isWindow &&
                 canRepairWall(room, activePlayer, eastBnd.key),
             )
             const southRepairWall = Boolean(
@@ -1445,6 +1665,7 @@ export default function GameBoard({
                 activePlayer &&
                 !commandTarget &&
                 southBnd?.kind === 'wall' &&
+                !southBnd.isWindow &&
                 canRepairWall(room, activePlayer, southBnd.key),
             )
 
@@ -1456,7 +1677,7 @@ export default function GameBoard({
                 (eastCommandDoor ||
                   eastRepairWall ||
                   (!commandTarget &&
-                    (eastBnd.kind === 'door'
+                    (eastBnd.kind === 'door' || eastBnd.isWindow
                       ? canToggleDoor(room, activePlayer, eastBnd.key)
                       : canDamageWall(room, activePlayer, eastBnd.key)))),
             )
@@ -1468,7 +1689,7 @@ export default function GameBoard({
                 (southCommandDoor ||
                   southRepairWall ||
                   (!commandTarget &&
-                    (southBnd.kind === 'door'
+                    (southBnd.kind === 'door' || southBnd.isWindow
                       ? canToggleDoor(room, activePlayer, southBnd.key)
                       : canDamageWall(room, activePlayer, southBnd.key)))),
             )
@@ -1561,9 +1782,12 @@ export default function GameBoard({
                               : 'bg-cyan-500/10'
                             : 'hover:bg-white/10'
 
+            const displayRow = isTwoStory ? (floorIndex === 1 ? row + 4 : row) : row
             const ariaLabel = `${
-              inside ? `Row ${row} Column ${col}` : `Exterior (${getExteriorEdgeLabel(cellNum)})`
-            }${roomLabel ? ` — ${roomLabel}` : ''}${
+              inside ? `Row ${displayRow} Column ${col}` : `Exterior (${getExteriorEdgeLabel(cellNum, room.mapId)})`
+            }${floorBadge ? `, Floor ${floorBadge}` : ''}${roomLabel ? ` — ${roomLabel}` : ''}${
+              stairLabel ? `, staircase ${stairLabel}` : ''
+            }${hasPortableLadder ? `, portable ladder ${floorIndex === 0 ? 'lower' : 'upper'} segment` : ''}${
               hazard ? `, ${hazard}` : ''
             }${isHotSpot ? ', hot spot' : ''}${isHazmat ? ', hazmat barrel' : ''}${
               hazardHighlightLabel ? `, ${hazardHighlightLabel.toLowerCase()} last turn` : ''
@@ -1606,9 +1830,11 @@ export default function GameBoard({
                           : undefined
                 }
                 aria-label={ariaLabel}
-                className={`group/cell relative flex min-h-[44px] items-center justify-center border transition-colors focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-amber-300 ${
-                  inside ? 'border-stone-950/20' : 'border-stone-950/22'
-                } ${cellBg} ${highlightRing}`}
+                className={`group/cell relative flex items-center justify-center border transition-colors focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-amber-300 ${
+                  rejectedCell === cellNum ? 'animate-illegal-shake z-30 ring-2 ring-inset ring-red-400' : ''
+                } ${
+                  isTwoStory ? 'min-h-[38px]' : 'min-h-[44px]'
+                } ${inside ? 'border-stone-950/20' : 'border-stone-950/22'} ${cellBg} ${highlightRing}`}
               >
                 {/* Step-by-step playback cell focus, pulse, blast ring, and text badge */}
                 {isStepFocus && (
@@ -1716,7 +1942,7 @@ export default function GameBoard({
                 {actionPreview && (
                   <span
                     aria-hidden="true"
-                    className={`pointer-events-none absolute top-0.5 right-0.5 z-20 rounded border bg-slate-950/92 px-1 py-px font-mono text-[9px] font-semibold leading-tight tabular-nums whitespace-nowrap opacity-0 shadow transition-opacity group-hover/cell:opacity-100 group-focus-visible/cell:opacity-100 ${previewClass}`}
+                    className={`pointer-events-none absolute top-0.5 right-0.5 z-20 rounded border bg-slate-950/95 px-1.5 py-px font-mono text-[10px] font-semibold leading-tight tabular-nums whitespace-nowrap opacity-0 shadow transition-opacity group-hover/cell:opacity-100 group-focus-visible/cell:opacity-100 ${previewClass}`}
                   >
                     {actionPreview.label}
                   </span>
@@ -1767,6 +1993,35 @@ export default function GameBoard({
                     }`}
                   >
                     {elevatorDestroyed ? 'Shaft Dead' : elevatorInLobby ? 'Lobby' : 'On Floor'}
+                  </span>
+                )}
+
+                {/* 2nd Story Staircase floor-link badge */}
+                {stairLabel && (
+                  <span
+                    aria-hidden="true"
+                    title={`Staircase — adjacent to ${stairLabel}`}
+                    className="pointer-events-none absolute bottom-0.5 left-0.5 z-10 inline-flex items-center gap-0.5 rounded border border-amber-300/75 bg-slate-950/90 px-1 py-px font-mono text-[8px] font-bold leading-none text-amber-200 shadow"
+                  >
+                    {stairLabel}
+                  </span>
+                )}
+
+                {/* 2nd Story Erected Portable Ladder segment marker */}
+                {hasPortableLadder && (
+                  <span
+                    aria-hidden="true"
+                    title={`Portable ladder (${floorIndex === 0 ? 'Lower segment — 1 AP climb, 2 AP carrying' : 'Upper segment — max 1 firefighter'})`}
+                    className="pointer-events-none absolute inset-x-1 bottom-0.5 z-10 flex items-center justify-center gap-1 rounded border border-amber-200/90 bg-amber-400/95 px-1 py-px text-[8px] font-black uppercase leading-none text-slate-950 shadow-md"
+                  >
+                    <span
+                      className="inline-block h-2.5 w-3 rounded-[1px] border-x-[1.5px] border-slate-950"
+                      style={{
+                        backgroundImage:
+                          'repeating-linear-gradient(180deg, transparent 0px, transparent 2px, #0f172a 2px, #0f172a 3.2px)',
+                      }}
+                    />
+                    {floorIndex === 0 ? '↑' : '↓'}
                   </span>
                 )}
 
@@ -1837,6 +2092,14 @@ export default function GameBoard({
                               +
                             </span>
                           )}
+                          {p.carryingLadder && (
+                            <span
+                              title="Carrying collapsed portable ladder"
+                              className="absolute -top-1 -left-1 rounded border border-slate-950 bg-amber-300 px-0.5 font-mono text-[7px] font-black leading-tight text-slate-950 shadow"
+                            >
+                              Ldr
+                            </span>
+                          )}
                         </div>
                       )
                     })}
@@ -1864,20 +2127,24 @@ export default function GameBoard({
                   />
                 )}
 
-                {/* Subtle exterior dice rulers: 1-6 ROW (left/right, Red d6) & 1-8 COL (top/bottom, Black d8) */}
-                {(outside || restricted) && occupants.length === 0 && !isAmbulance && !isEngine && (() => {
-                  const isRowRuler = (col === 0 || col === BOARD_COLS - 1) && row >= 1 && row <= BOARD_ROWS - 2
-                  const isColRuler = (row === 0 || row === BOARD_ROWS - 1) && col >= 1 && col <= BOARD_COLS - 2
+                {/* Subtle exterior dice rulers */}
+                {(outside || restricted) && occupants.length === 0 && !isAmbulance && !isEngine && !hasPortableLadder && (() => {
+                  const isRowRuler = (col === 0 || col === boardCols - 1) && row >= 1 && row <= boardRows - 2
+                  const isColRuler = (row === 0 || row === boardRows - 1) && col >= 1 && col <= boardCols - 2
                   if (!isRowRuler && !isColRuler) return null
                   const isBeach = room.mapId === 'beach'
-                  const label = isRowRuler ? row : col
+                  const label = isRowRuler ? (isTwoStory && floorIndex === 1 ? row + 4 : row) : col
                   const toneClass = isRowRuler
                     ? isBeach
                       ? 'text-red-900/75'
-                      : 'text-red-200/70 drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)]'
+                      : isTwoStory && floorIndex === 1
+                        ? 'text-slate-950/85'
+                        : 'text-red-200/70 drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)]'
                     : isBeach
                       ? 'text-stone-900/75'
-                      : 'text-amber-100/65 drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)]'
+                      : isTwoStory && floorIndex === 1
+                        ? 'text-red-900/85'
+                        : 'text-amber-100/65 drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)]'
                   return (
                     <span
                       aria-hidden="true"
@@ -1912,7 +2179,7 @@ export default function GameBoard({
                         return
                       }
                       onAction(
-                        eastBnd.kind === 'door'
+                        eastBnd.kind === 'door' || eastBnd.isWindow
                           ? { type: 'TOGGLE_DOOR', key: eastBnd.key }
                           : { type: 'DAMAGE_WALL', key: eastBnd.key },
                       )
@@ -1940,7 +2207,7 @@ export default function GameBoard({
                         return
                       }
                       onAction(
-                        southBnd.kind === 'door'
+                        southBnd.kind === 'door' || southBnd.isWindow
                           ? { type: 'TOGGLE_DOOR', key: southBnd.key }
                           : { type: 'DAMAGE_WALL', key: southBnd.key },
                       )
@@ -1952,15 +2219,16 @@ export default function GameBoard({
           })}
 
           {/* Layer 5: SVG directional blast arrows & pulsing Target Reticle */}
-          {((stepHighlight && stepHighlight.links.length > 0) || reticleCell !== null) && (
+          {((stepHighlight && stepHighlight.links.length > 0) ||
+            (reticleCell !== null && getCellFloor(room.mapId, reticleCell) === floorIndex)) && (
             <svg
               aria-hidden="true"
-              viewBox="0 0 100 80"
+              viewBox={`0 0 ${boardCols * 10} ${boardRows * 10}`}
               preserveAspectRatio="none"
               className="pointer-events-none absolute inset-0 z-30 h-full w-full overflow-visible"
             >
               <defs>
-                <filter id="cmd-blast-glow" x="-30%" y="-30%" width="160%" height="160%">
+                <filter id={`cmd-blast-glow-${floorIndex}`} x="-30%" y="-30%" width="160%" height="160%">
                   <feGaussianBlur stdDeviation="0.65" result="blur" />
                   <feMerge>
                     <feMergeNode in="blur" />
@@ -1968,7 +2236,7 @@ export default function GameBoard({
                   </feMerge>
                 </filter>
                 <marker
-                  id="step-arrow-shock"
+                  id={`step-arrow-shock-${floorIndex}`}
                   viewBox="0 0 10 10"
                   refX="7"
                   refY="5"
@@ -1979,7 +2247,7 @@ export default function GameBoard({
                   <path d="M 0 0 L 10 5 L 0 10 z" fill="#ff6b4a" />
                 </marker>
                 <marker
-                  id="step-arrow-redirect"
+                  id={`step-arrow-redirect-${floorIndex}`}
                   viewBox="0 0 10 10"
                   refX="7"
                   refY="5"
@@ -1992,77 +2260,87 @@ export default function GameBoard({
               </defs>
 
               {stepHighlight &&
-                stepHighlight.links.map((link, idx) => {
-                  const fr = Math.floor(link.from / BOARD_COLS)
-                  const fc = link.from % BOARD_COLS
-                  const tr = Math.floor(link.to / BOARD_COLS)
-                  const tc = link.to % BOARD_COLS
-                  const x1 = fc * 10 + 5
-                  const y1 = fr * 10 + 5
-                  const x2 = tc * 10 + 5
-                  const y2 = tr * 10 + 5
-                  const isRedirect = link.kind === 'redirect'
-                  if (isRedirect) {
-                    return (
-                      <line
-                        key={`${link.from}-${link.to}-${idx}`}
-                        x1={x1}
-                        y1={y1}
-                        x2={x2}
-                        y2={y2}
-                        stroke="#22d3ee"
-                        strokeWidth="0.95"
-                        strokeDasharray="2.2 1.6"
-                        strokeLinecap="round"
-                        markerEnd="url(#step-arrow-redirect)"
-                        opacity={0.95}
-                      />
-                    )
-                  }
-                  return (
-                    <g key={`${link.from}-${link.to}-${idx}`} filter="url(#cmd-blast-glow)">
-                      <line
-                        x1={x1}
-                        y1={y1}
-                        x2={x2}
-                        y2={y2}
-                        stroke="#ef4444"
-                        strokeWidth="2.1"
-                        strokeLinecap="round"
-                        opacity={0.5}
-                      />
-                      <line
-                        x1={x1}
-                        y1={y1}
-                        x2={x2}
-                        y2={y2}
-                        stroke="#fb923c"
-                        strokeWidth="1.25"
-                        strokeLinecap="round"
-                        markerEnd="url(#step-arrow-shock)"
-                        opacity={0.98}
-                      />
-                      <line
-                        x1={x1}
-                        y1={y1}
-                        x2={x2}
-                        y2={y2}
-                        stroke="#fef3c7"
-                        strokeWidth="0.5"
-                        strokeDasharray="1.8 4.2"
-                        strokeLinecap="round"
-                        className="animate-blast-arrow-dash"
-                        opacity={0.9}
-                      />
-                    </g>
+                stepHighlight.links
+                  .filter(
+                    (link) =>
+                      getCellFloor(room.mapId, link.from) === floorIndex &&
+                      getCellFloor(room.mapId, link.to) === floorIndex,
                   )
-                })}
+                  .map((link, idx) => {
+                    const fLocal = link.from - cellOffset
+                    const tLocal = link.to - cellOffset
+                    const fr = Math.floor(fLocal / boardCols)
+                    const fc = fLocal % boardCols
+                    const tr = Math.floor(tLocal / boardCols)
+                    const tc = tLocal % boardCols
+                    const x1 = fc * 10 + 5
+                    const y1 = fr * 10 + 5
+                    const x2 = tc * 10 + 5
+                    const y2 = tr * 10 + 5
+                    const isRedirect = link.kind === 'redirect'
+                    if (isRedirect) {
+                      return (
+                        <line
+                          key={`${link.from}-${link.to}-${idx}`}
+                          x1={x1}
+                          y1={y1}
+                          x2={x2}
+                          y2={y2}
+                          stroke="#22d3ee"
+                          strokeWidth="0.95"
+                          strokeDasharray="2.2 1.6"
+                          strokeLinecap="round"
+                          markerEnd={`url(#step-arrow-redirect-${floorIndex})`}
+                          opacity={0.95}
+                        />
+                      )
+                    }
+                    return (
+                      <g key={`${link.from}-${link.to}-${idx}`} filter={`url(#cmd-blast-glow-${floorIndex})`}>
+                        <line
+                          x1={x1}
+                          y1={y1}
+                          x2={x2}
+                          y2={y2}
+                          stroke="#ef4444"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                          opacity={0.5}
+                        />
+                        <line
+                          x1={x1}
+                          y1={y1}
+                          x2={x2}
+                          y2={y2}
+                          stroke="#fb923c"
+                          strokeWidth="1.25"
+                          strokeLinecap="round"
+                          markerEnd={`url(#step-arrow-shock-${floorIndex})`}
+                          opacity={0.98}
+                        />
+                        <line
+                          x1={x1}
+                          y1={y1}
+                          x2={x2}
+                          y2={y2}
+                          stroke="#fef3c7"
+                          strokeWidth="0.5"
+                          strokeDasharray="1.8 4.2"
+                          strokeLinecap="round"
+                          className="animate-blast-arrow-dash"
+                          opacity={0.9}
+                        />
+                      </g>
+                    )
+                  })}
 
               {/* Pulsing orange/red crosshair Target Reticle on rolled cell */}
               {reticleCell !== null &&
+                getCellFloor(room.mapId, reticleCell) === floorIndex &&
                 (() => {
-                  const rr = Math.floor(reticleCell / BOARD_COLS)
-                  const rc = reticleCell % BOARD_COLS
+                  const rLocal = reticleCell - cellOffset
+                  const rr = Math.floor(rLocal / boardCols)
+                  const rc = rLocal % boardCols
                   const x = rc * 10
                   const y = rr * 10
                   const cx = x + 5
@@ -2076,7 +2354,7 @@ export default function GameBoard({
                   const highlight =
                     reticleTone === 'danger' ? '#fca5a5' : '#fde68a'
                   return (
-                    <g className="animate-reticle-lock" filter="url(#cmd-blast-glow)">
+                    <g className="animate-reticle-lock" filter={`url(#cmd-blast-glow-${floorIndex})`}>
                       {/* Outer lock-on corner brackets */}
                       <path
                         d={`M ${x + 0.6} ${y + 2.6} L ${x + 0.6} ${y + 0.6} L ${x + 2.6} ${y + 0.6}
@@ -2237,6 +2515,37 @@ export default function GameBoard({
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2.5 w-4 rounded-[2px] border border-cyan-200 bg-indigo-700" aria-hidden="true" />
               Elevator door (2 AP)
+            </span>
+          </>
+        )}
+        {isTwoStory && (
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="h-2.5 w-4 rounded-[2px] border border-sky-200"
+                style={{
+                  backgroundImage:
+                    'repeating-linear-gradient(135deg, #38bdf8 0px, #38bdf8 2.5px, #1d4ed8 2.5px, #1d4ed8 5px)',
+                }}
+                aria-hidden="true"
+              />
+              Window (1 AP open, 1-hit wall)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-4 rounded-[2px] border border-cyan-600 bg-cyan-200" aria-hidden="true" />
+              Light wall (1-hit)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="rounded border border-amber-300/75 bg-[#0F1319] px-1 font-mono text-[10px] font-bold text-amber-200" aria-hidden="true">
+                ↑↓
+              </span>
+              Staircase (connects floors)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="rounded border border-amber-200 bg-amber-400 px-1 font-mono text-[10px] font-black text-slate-950" aria-hidden="true">
+                Ldr
+              </span>
+              Portable ladder (2 AP erect, 1/2 AP climb)
             </span>
           </>
         )}

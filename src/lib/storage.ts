@@ -133,6 +133,7 @@ export function loadSoloRoom(): RoomState | null {
         hazmatBlasts: Array.isArray(rawEffects?.hazmatBlasts) ? rawEffects.hazmatBlasts : [],
       },
       undoStack: Array.isArray(parsed.undoStack) ? parsed.undoStack : [],
+      ladders: Array.isArray(parsed.ladders) ? parsed.ladders : [],
       eventLog: Array.isArray(parsed.eventLog)
         ? parsed.eventLog.map((evt) => ({
             ...evt,
@@ -162,6 +163,7 @@ export function loadSoloRoom(): RoomState | null {
           bonusCommandAp: typeof p.bonusCommandAp === 'number' ? p.bonusCommandAp : 0,
           ledVictimId: p.ledVictimId ?? null,
           carriedHazmat: Boolean(p.carriedHazmat),
+          carryingLadder: Boolean(p.carryingLadder),
         }
       }),
     }
@@ -170,14 +172,18 @@ export function loadSoloRoom(): RoomState | null {
   }
 }
 
-export function saveSoloRoom(room: RoomState | null): void {
+export function saveSoloRoom(room: RoomState | null): boolean {
   try {
     if (!room) {
       localStorage.removeItem(SOLO_KEY)
-    } else {
-      localStorage.setItem(SOLO_KEY, JSON.stringify(room))
+      return true
     }
-  } catch {
-    // Ignore storage errors
+    const { undoStack: _omitUndo, ...compact } = room
+    void _omitUndo
+    localStorage.setItem(SOLO_KEY, JSON.stringify({ ...compact, undoStack: [] }))
+    return true
+  } catch (err) {
+    console.warn('Could not persist solo game to local storage (quota may be full):', err)
+    return false
   }
 }

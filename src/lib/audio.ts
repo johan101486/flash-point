@@ -39,6 +39,51 @@ function playTone(
   osc.stop(now + duration + 0.02)
 }
 
+let noiseBuffer: AudioBuffer | null = null
+
+function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+  if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) return noiseBuffer
+  const length = Math.floor(ctx.sampleRate * 0.6)
+  const buf = ctx.createBuffer(1, length, ctx.sampleRate)
+  const data = buf.getChannelData(0)
+  for (let i = 0; i < length; i++) {
+    data[i] = Math.random() * 2 - 1
+  }
+  noiseBuffer = buf
+  return buf
+}
+
+function playNoiseBurst(
+  ctx: AudioContext,
+  duration: number,
+  filterType: BiquadFilterType,
+  freqStart: number,
+  freqEnd: number,
+  gainPeak: number,
+  q = 1,
+  delay = 0,
+): void {
+  const now = ctx.currentTime + delay
+  const src = ctx.createBufferSource()
+  src.buffer = getNoiseBuffer(ctx)
+  const filter = ctx.createBiquadFilter()
+  filter.type = filterType
+  filter.frequency.setValueAtTime(freqStart, now)
+  if (freqEnd !== freqStart) {
+    filter.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration)
+  }
+  filter.Q.value = q
+  const gain = ctx.createGain()
+  gain.gain.setValueAtTime(0.0001, now)
+  gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.015)
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration)
+  src.connect(filter)
+  filter.connect(gain)
+  gain.connect(ctx.destination)
+  src.start(now)
+  src.stop(now + duration + 0.03)
+}
+
 export function playSound(cue: SoundCue | null | undefined, muted: boolean): void {
   if (!cue || muted) return
   const ctx = getContext()
@@ -53,10 +98,12 @@ export function playSound(cue: SoundCue | null | undefined, muted: boolean): voi
         playTone(ctx, 220, 160, 0.12, 'square', 0.05)
         break
       case 'chop':
-        playTone(ctx, 180, 90, 0.14, 'sawtooth', 0.07)
+        playTone(ctx, 180, 82, 0.13, 'sawtooth', 0.065)
+        playNoiseBurst(ctx, 0.08, 'bandpass', 1400, 480, 0.09, 1.4)
         break
       case 'extinguish':
-        playTone(ctx, 520, 300, 0.16, 'sine', 0.07)
+        playNoiseBurst(ctx, 0.24, 'highpass', 2200, 900, 0.075, 0.9)
+        playTone(ctx, 480, 260, 0.14, 'sine', 0.04)
         break
       case 'pickup':
         playTone(ctx, 420, 560, 0.12, 'triangle', 0.08)
@@ -67,7 +114,8 @@ export function playSound(cue: SoundCue | null | undefined, muted: boolean): voi
         playTone(ctx, 659, 659, 0.18, 'triangle', 0.1, 0.18)
         break
       case 'explosion':
-        playTone(ctx, 140, 45, 0.35, 'sawtooth', 0.11)
+        playTone(ctx, 125, 38, 0.36, 'sawtooth', 0.1)
+        playNoiseBurst(ctx, 0.44, 'lowpass', 620, 110, 0.16, 0.8)
         break
       case 'knockdown':
         playTone(ctx, 300, 110, 0.28, 'sawtooth', 0.08)

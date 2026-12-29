@@ -4,6 +4,8 @@ import { MAP_OPTIONS, type MapOption } from '@/shared/constants'
 import type { MapId } from '@/shared/types'
 import brownstoneThumbImg from '@/assets/images/brownstone_n_kitchen_1798157322868.jpg'
 import highriseThumbImg from '@/assets/images/highrise_exec_office_1798217586553.jpg'
+import villaThumbImg from '@/assets/images/villa_living_1798266688036.jpg'
+import hotelThumbImg from '@/assets/images/hotel_lobby_1798266690287.jpg'
 
 interface MapPickerProps {
   value: MapId
@@ -61,7 +63,11 @@ function MapCard({
                 ? brownstoneThumbImg
                 : option.id === 'highrise'
                   ? highriseThumbImg
-                  : option.thumbnail
+                  : option.id === 'villa'
+                    ? villaThumbImg
+                    : option.id === 'hotel'
+                      ? hotelThumbImg
+                      : option.thumbnail
             }
             alt={option.label}
             referrerPolicy="no-referrer"

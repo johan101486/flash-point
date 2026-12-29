@@ -3,7 +3,7 @@ services:
     name: flash-point
     runtime: node
     plan: free
-    buildCommand: rm -f package-lock.json npm-shrinkwrap.json && rm -rf node_modules && npm install --include=dev --no-package-lock && npm run build
+    buildCommand: (if [ -f package-lock.json ]; then npm ci --include=dev; else npm install --include=dev --no-audit; fi) && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     autoDeploy: true

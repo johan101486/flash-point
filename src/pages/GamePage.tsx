@@ -72,6 +72,7 @@ import {
   AP_COSTS,
   getAmbulanceSpotConfig,
   getAmbulanceSpotsForMap,
+  getCellFloor,
   getDifficultyConfig,
   getDriveApCost,
   getEngineSpotConfig,
@@ -80,9 +81,11 @@ import {
   getRoleConfig,
   getScenarioLabel,
   getVehicleTrackDistance,
+  isTwoStoryMap,
   LOSE_DAMAGE,
   LOSE_LOST,
   MAX_PLAYERS,
+  MAX_PORTABLE_LADDERS,
   MIN_MULTIPLAYER_PLAYERS,
   QUADRANT_BOUNDS,
   STARTING_AP,
@@ -97,6 +100,8 @@ import {
   countLost,
   countRescued,
   countWallDamage,
+  formatCellCoords,
+  getAvailablePortableLadders,
   getCafsCommandRemaining,
   getClearHotSpotBlockReason,
   getCommandBudget,
@@ -110,6 +115,8 @@ import {
   getMoveBudget,
   getPendingVehiclePlacement,
   getPlayerRole,
+  getPortableLadderBlockReasons,
+  hasPortableLadderAt,
   isInEngineBay,
 } from '@/shared/engine'
 import {
@@ -206,8 +213,18 @@ export default function GamePage({ mode }: GamePageProps) {
   const [editingSeatId, setEditingSeatId] = useState<string | null>(null)
   const [rightTab, setRightTab] = useState<'history' | 'legend' | 'chat'>('legend')
   const [rightCollapsed, setRightCollapsed] = useState(false)
+  const [mobileFloor, setMobileFloor] = useState<0 | 1>(0)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [turnBriefDismissed, setTurnBriefDismissed] = useState(false)
+  const [endTurnArmed, setEndTurnArmed] = useState(false)
+  const endTurnTimerRef = useRef<number | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (endTurnTimerRef.current !== null) window.clearTimeout(endTurnTimerRef.current)
+    }
+  }, [])
 
   useEffect(() => {
     if (mode !== 'multiplayer' && rightTab === 'chat') {
@@ -248,6 +265,13 @@ export default function GamePage({ mode }: GamePageProps) {
   }, [mode, roomId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const room = mode === 'solo' ? soloRoom : multiplayerRoom
+  useEffect(() => {
+    setEndTurnArmed(false)
+    if (endTurnTimerRef.current !== null) {
+      window.clearTimeout(endTurnTimerRef.current)
+      endTurnTimerRef.current = null
+    }
+  }, [room?.currentPlayerIndex, room?.turnNumber, room?.phase])
   const isExperienced = room?.ruleset === 'experienced'
   const pendingVehicle =
     room && isExperienced && room.phase === 'playing' ? getPendingVehiclePlacement(room) : null
@@ -307,6 +331,7 @@ export default function GamePage({ mode }: GamePageProps) {
   }, [showRoleSwap, isExperienced, isMyTurn, room?.phase, inEngineBay, crewChangeBlockReason])
   const activeScenarios = isExperienced ? (room?.scenarios ?? []) : []
   const isHighRise = room?.mapId === 'highrise'
+  const isTwoStory = Boolean(room && isTwoStoryMap(room.mapId))
   const preExtCosts =
     activePlayer && room
       ? getExtinguishCosts(room, activePlayer)
@@ -715,8 +740,8 @@ export default function GamePage({ mode }: GamePageProps) {
 
   const stepHighlight = useMemo(() => toStepHighlight(activeStep), [activeStep])
   const activeDiceRoll = useMemo(
-    () => extractDiceRollInfo(activeStep, activeSequence?.id ?? null),
-    [activeStep, activeSequence?.id],
+    () => extractDiceRollInfo(activeStep, activeSequence?.id ?? null, room?.mapId),
+    [activeStep, activeSequence?.id, room?.mapId],
   )
   const isDiceRollVisible = Boolean(activeDiceRoll && dismissedRollKey !== activeDiceRoll.key)
   useEffect(() => {
@@ -800,6 +825,9 @@ export default function GamePage({ mode }: GamePageProps) {
           finishActiveSequence()
           return
         }
+        if (e.key === '1' || e.key === '2' || e.key === '3') {
+          return
+        }
       }
       if (e.key === '1') {
         e.preventDefault()
@@ -815,7 +843,22 @@ export default function GamePage({ mode }: GamePageProps) {
         handleAction({ type: 'UNDO_ACTION' })
       } else if ((e.key === 'e' || e.key === 'E') && isMyTurn && !pendingVehicle && !isStepping) {
         e.preventDefault()
-        handleAction({ type: 'END_TURN' })
+        const unspentAp = activePlayer && !activePlayer.knockedDown ? activePlayer.ap : 0
+        if (unspentAp >= 1 && !endTurnArmed) {
+          setEndTurnArmed(true)
+          if (endTurnTimerRef.current !== null) window.clearTimeout(endTurnTimerRef.current)
+          endTurnTimerRef.current = window.setTimeout(() => {
+            setEndTurnArmed(false)
+            endTurnTimerRef.current = null
+          }, 3000)
+          return
+        }
+        setEndTurnArmed(false)
+        if (endTurnTimerRef.current !== null) {
+          window.clearTimeout(endTurnTimerRef.current)
+          endTurnTimerRef.current = null
+        }
+        handleAction({ type: 'END_TURN', expectedTurnNumber: room.turnNumber })
       } else if (e.key === 'h' || e.key === 'H') {
         e.preventDefault()
         setHazardsOpen((prev) => !prev)
@@ -823,7 +866,7 @@ export default function GamePage({ mode }: GamePageProps) {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [room?.phase, isMyTurn, undoCount, pendingVehicle, mode, activeSequence, stepIndex, isStepping, queuedSequence, hazardsOpen]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [room?.phase, room?.turnNumber, isMyTurn, undoCount, pendingVehicle, mode, activeSequence, stepIndex, isStepping, queuedSequence, hazardsOpen, endTurnArmed, activePlayer, isDouseBlockedByAp, isClearFireBlockedByAp]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleStart = () => {
     if (mode === 'solo') {
@@ -1512,19 +1555,21 @@ export default function GamePage({ mode }: GamePageProps) {
           : activePlayer?.location === -1
             ? isHighRise
               ? 'Click exterior square or Elevator to deploy'
-              : 'Click highlighted perimeter square to deploy'
+              : isTwoStory
+                ? 'Click a Ground Floor exterior square to deploy'
+                : 'Click highlighted perimeter square to deploy'
             : commandTarget
               ? `Commanding ${commandTarget.name}: click adjacent square or door`
               : boardMode === 'scan'
                 ? 'Click any unrevealed POI (?) to scan remotely'
                 : room.pendingDeckGun
-                  ? `Deck Gun aimed at Row ${room.pendingDeckGun.targetRow}, Col ${room.pendingDeckGun.targetCol}`
+                  ? `Deck Gun aimed at ${formatCellCoords(room.pendingDeckGun.targetCell, room.mapId)}`
                   : activePlayer
                     ? `${activePlayer.ap} AP left · Up to 4 AP carry over`
                     : ''
 
   return (
-    <main className="cmd-board-glow flex min-h-screen w-full flex-col text-slate-100 xl:h-screen xl:overflow-hidden">
+    <main className="cmd-board-glow flex min-h-screen w-full flex-col text-slate-100 [@media(min-width:1280px)_and_(min-height:780px)]:h-screen [@media(min-width:1280px)_and_(min-height:780px)]:overflow-hidden">
       {/* Single Slim Tactical Command Top Bar */}
       <header className="relative z-40 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#2A323D] bg-[#161B22]/96 px-3 backdrop-blur-md sm:gap-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-3">
@@ -1748,7 +1793,7 @@ export default function GamePage({ mode }: GamePageProps) {
                   <span className="inline-flex items-center gap-2.5">
                     <hazardRiskMeta.Icon className={`h-3.5 w-3.5 ${hazardRiskMeta.color}`} aria-hidden="true" />
                     Hazards
-                    <kbd className="rounded border border-[#2A323D] bg-[#0F1319] px-1 font-mono text-[9px] text-slate-400">
+                    <kbd className="rounded border border-[#2A323D] bg-[#0F1319] px-1 font-mono text-[10px] text-slate-300">
                       H
                     </kbd>
                   </span>
@@ -1808,7 +1853,7 @@ export default function GamePage({ mode }: GamePageProps) {
       )}
 
       {/* Zero-scroll Desktop 3-Column Command Center */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-2.5 sm:p-3 xl:flex-row xl:overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 p-2.5 sm:p-3 xl:flex-row [@media(min-width:1280px)_and_(min-height:780px)]:overflow-hidden">
         {/* Left Rail: SQUAD */}
         <aside className="flex w-full shrink-0 flex-col gap-2 xl:min-h-0 xl:w-[252px]">
           <div className="flex items-center justify-between gap-2 px-1">
@@ -1933,7 +1978,7 @@ export default function GamePage({ mode }: GamePageProps) {
                               ? 'border-emerald-500/45 bg-emerald-500/18 text-emerald-300'
                               : p.connected
                                 ? 'border-[#2A323D] bg-[#0F1319] text-slate-400'
-                                : 'border-slate-700 bg-slate-800/80 text-slate-500'
+                                : 'border-[#333C4A] bg-[#0F1319] text-slate-300'
                         }`}
                       >
                         {p.knockedDown
@@ -1962,6 +2007,11 @@ export default function GamePage({ mode }: GamePageProps) {
                       {p.carriedHazmat && (
                         <span className="rounded border border-amber-400/45 bg-amber-500/14 px-1.5 py-px text-[10px] font-medium leading-tight text-amber-200">
                           Hazmat
+                        </span>
+                      )}
+                      {p.carryingLadder && (
+                        <span className="rounded border border-amber-300/60 bg-amber-400/20 px-1.5 py-px text-[10px] font-semibold leading-tight text-amber-100">
+                          Ladder
                         </span>
                       )}
                     </div>
@@ -1996,33 +2046,147 @@ export default function GamePage({ mode }: GamePageProps) {
 
         {/* Center: Board Stage + Floating Playback Overlays + Anchored Bottom Command Card */}
         <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5">
-          {/* Interactive Board Stage — 100% unobstructed */}
-          <div className="relative isolate flex min-h-[340px] flex-1 items-center justify-center xl:min-h-0">
+          {/* Interactive Board Stage — side-by-side floors on 2nd Story desktop, toggle on mobile */}
+          <div className="relative isolate flex min-h-[340px] flex-1 flex-col items-center justify-center gap-2 xl:min-h-0">
+            {isTwoStory && (() => {
+              const boardRoom = displayRoom ?? room
+              const prefix = room.mapId === 'villa' ? 'A' : 'B'
+              const counts = ([0, 1] as const).map((fl) => {
+                let fire = 0
+                let pois = 0
+                let crew = 0
+                for (const [k, v] of Object.entries(boardRoom.hazards)) {
+                  if (v === 'fire' && getCellFloor(boardRoom.mapId, Number(k)) === fl) fire += 1
+                }
+                for (const v of boardRoom.victims) {
+                  if ((v.status === 'unrevealed' || v.status === 'revealed') && v.location !== null && getCellFloor(boardRoom.mapId, v.location) === fl) {
+                    pois += 1
+                  }
+                }
+                for (const p of boardRoom.players) {
+                  if (p.location !== -1 && getCellFloor(boardRoom.mapId, p.location) === fl) crew += 1
+                }
+                return { fire, pois, crew }
+              })
+              return (
+                <div
+                  role="tablist"
+                  aria-label="Select building floor"
+                  className="flex w-full max-w-md items-center gap-1 rounded-md border border-[#2A323D] bg-[#0F1319] p-1 lg:hidden"
+                >
+                  {([0, 1] as const).map((fl) => {
+                    const selected = mobileFloor === fl
+                    const c = counts[fl]
+                    return (
+                      <button
+                        key={fl}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        onClick={() => setMobileFloor(fl)}
+                        className={`flex flex-1 items-center justify-center gap-1.5 rounded px-2.5 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap ${
+                          selected
+                            ? 'border border-[#F59E0B]/70 bg-[#1B1915] text-amber-200'
+                            : 'border border-transparent text-slate-400 hover:text-slate-100'
+                        }`}
+                      >
+                        <span className="font-mono">{prefix}{fl + 1}</span>
+                        <span>{fl === 0 ? 'Ground' : '2nd'}</span>
+                        <span className="ml-0.5 inline-flex items-center gap-1 font-mono text-[10px] font-semibold tabular-nums">
+                          {c.fire > 0 && <span className="text-orange-300">F:{c.fire}</span>}
+                          {c.pois > 0 && <span className="text-amber-300">P:{c.pois}</span>}
+                          {c.crew > 0 && <span className="text-sky-300">C:{c.crew}</span>}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )
+            })()}
             <div
               className={`relative z-0 flex h-full min-h-0 w-full items-center justify-center ${
                 isShaking ? 'animate-board-shake' : ''
               }`}
             >
-              <GameBoard
-                room={displayRoom ?? room}
-                isMyTurn={isMyTurn && !isStepping}
-                onAction={handleAction}
-                mode={boardMode}
-                onModeChange={(next) => {
-                  setBoardMode(next)
-                  setCommandTargetId(null)
-                }}
-                commandTargetId={commandTargetId}
-                onCommandDone={() => setCommandTargetId(null)}
-                stepHighlight={stepHighlight}
-                recapFocusCells={recapFocusCells}
-                interactionLocked={isStepping}
-                hideToolbar
-                hideLegend
-                fitViewport
-                reticleCell={isDiceRollVisible && activeDiceRoll ? activeDiceRoll.cell : null}
-                reticleTone={isDiceRollVisible && activeDiceRoll ? activeDiceRoll.tone : null}
-              />
+              {isTwoStory ? (
+                <div className="grid h-full min-h-0 w-full grid-cols-1 items-center gap-2.5 lg:grid-cols-2">
+                  <div
+                    className={`${
+                      mobileFloor === 0 ? 'flex' : 'hidden'
+                    } h-full min-h-0 w-full items-center justify-center lg:flex`}
+                  >
+                    <GameBoard
+                      room={displayRoom ?? room}
+                      floor={0}
+                      isMyTurn={isMyTurn && !isStepping}
+                      onAction={handleAction}
+                      mode={boardMode}
+                      onModeChange={(next) => {
+                        setBoardMode(next)
+                        setCommandTargetId(null)
+                      }}
+                      commandTargetId={commandTargetId}
+                      onCommandDone={() => setCommandTargetId(null)}
+                      stepHighlight={stepHighlight}
+                      recapFocusCells={recapFocusCells}
+                      interactionLocked={isStepping}
+                      hideToolbar
+                      hideLegend
+                      fitViewport
+                      reticleCell={isDiceRollVisible && activeDiceRoll ? activeDiceRoll.cell : null}
+                      reticleTone={isDiceRollVisible && activeDiceRoll ? activeDiceRoll.tone : null}
+                    />
+                  </div>
+                  <div
+                    className={`${
+                      mobileFloor === 1 ? 'flex' : 'hidden'
+                    } h-full min-h-0 w-full items-center justify-center lg:flex`}
+                  >
+                    <GameBoard
+                      room={displayRoom ?? room}
+                      floor={1}
+                      isMyTurn={isMyTurn && !isStepping}
+                      onAction={handleAction}
+                      mode={boardMode}
+                      onModeChange={(next) => {
+                        setBoardMode(next)
+                        setCommandTargetId(null)
+                      }}
+                      commandTargetId={commandTargetId}
+                      onCommandDone={() => setCommandTargetId(null)}
+                      stepHighlight={stepHighlight}
+                      recapFocusCells={recapFocusCells}
+                      interactionLocked={isStepping}
+                      hideToolbar
+                      hideLegend
+                      fitViewport
+                      reticleCell={isDiceRollVisible && activeDiceRoll ? activeDiceRoll.cell : null}
+                      reticleTone={isDiceRollVisible && activeDiceRoll ? activeDiceRoll.tone : null}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <GameBoard
+                  room={displayRoom ?? room}
+                  isMyTurn={isMyTurn && !isStepping}
+                  onAction={handleAction}
+                  mode={boardMode}
+                  onModeChange={(next) => {
+                    setBoardMode(next)
+                    setCommandTargetId(null)
+                  }}
+                  commandTargetId={commandTargetId}
+                  onCommandDone={() => setCommandTargetId(null)}
+                  stepHighlight={stepHighlight}
+                  recapFocusCells={recapFocusCells}
+                  interactionLocked={isStepping}
+                  hideToolbar
+                  hideLegend
+                  fitViewport
+                  reticleCell={isDiceRollVisible && activeDiceRoll ? activeDiceRoll.cell : null}
+                  reticleTone={isDiceRollVisible && activeDiceRoll ? activeDiceRoll.tone : null}
+                />
+              )}
               {isDiceRollVisible && activeDiceRoll && (
                 <DiceRollOverlay
                   key={activeDiceRoll.key}
@@ -2179,6 +2343,33 @@ export default function GamePage({ mode }: GamePageProps) {
                 )}
               </div>
 
+              {!turnBriefDismissed &&
+                room.phase === 'playing' &&
+                room.turnNumber === 1 &&
+                !room.turnActionTaken &&
+                !pendingVehicle &&
+                isMyTurn && (
+                  <div
+                    role="note"
+                    className="flex items-center justify-between gap-2 rounded-md border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-2.5 py-1.5 text-[11px] text-amber-100"
+                  >
+                    <span>
+                      <strong className="font-semibold text-[#F59E0B]">Turn 1:</strong>{' '}
+                      {activePlayer?.location === -1
+                        ? 'Click a highlighted perimeter square to deploy your firefighter, then move, chop walls, or douse smoke.'
+                        : 'Click adjacent squares to move, walls to chop, or smoke/fire to douse. Press E to end turn.'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTurnBriefDismissed(true)}
+                      aria-label="Dismiss Turn 1 tip"
+                      className="shrink-0 rounded p-0.5 text-amber-200/80 hover:bg-[#F59E0B]/20 hover:text-amber-100"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
+
               {/* Compact Contextual Row directly above the main action buttons */}
               {hasContextualRow && (
                 <div className="flex max-h-24 flex-wrap items-center gap-1.5 overflow-y-auto rounded-md border border-[#2A323D] bg-[#0F1319] px-2.5 py-1.5 text-xs">
@@ -2193,10 +2384,13 @@ export default function GamePage({ mode }: GamePageProps) {
                       <div className="flex w-full flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold text-cyan-200">
-                            Deck Gun · {QUADRANT_BOUNDS[shot.quadrant].label}
+                            Deck Gun ·{' '}
+                            {isTwoStory
+                              ? `${shot.quadrant === 0 ? 'Left Half' : 'Right Half'} (both floors)`
+                              : QUADRANT_BOUNDS[shot.quadrant].label}
                           </span>
                           <span className="text-[11px] text-slate-300">
-                            {shooter?.name ?? 'Firefighter'} → R{shot.targetRow}, C{shot.targetCol} ({hitCount} hit{hitCount === 1 ? '' : 's'})
+                            {shooter?.name ?? 'Firefighter'} → {formatCellCoords(shot.targetCell, room.mapId)} ({hitCount} hit{hitCount === 1 ? '' : 's'})
                           </span>
                           <span className="inline-flex items-center gap-1 rounded border border-red-400/70 bg-red-600/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
                             R:{shot.rawRedDie}{shot.redFlipped ? `→${shot.targetRow}` : ''}
@@ -2204,6 +2398,11 @@ export default function GamePage({ mode }: GamePageProps) {
                           <span className="inline-flex items-center gap-1 rounded border border-slate-500 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-100 tabular-nums">
                             B:{shot.rawBlackDie}{shot.blackFlipped ? `→${shot.targetCol}` : ''}
                           </span>
+                          {isTwoStory && (
+                            <span className="text-[10px] text-amber-200/90">
+                              Red die flips only
+                            </span>
+                          )}
                         </div>
                         {isShooter && (
                           <div className="flex flex-wrap items-center gap-1">
@@ -2804,6 +3003,93 @@ export default function GamePage({ mode }: GamePageProps) {
                       </button>
                     </TooltipWrapper>
                   )}
+
+                  {isTwoStory && isExperienced && activePlayer && (() => {
+                    const availableLadders = getAvailablePortableLadders(room)
+                    const blocks = getPortableLadderBlockReasons(room, activePlayer)
+                    const onGroundLadder =
+                      activePlayer.location !== -1 &&
+                      getCellFloor(room.mapId, activePlayer.location) === 0 &&
+                      hasPortableLadderAt(room, activePlayer.location)
+                    return (
+                      <>
+                        {inEngineBay && !activePlayer.carryingLadder && (
+                          <TooltipWrapper
+                            id="action-pickup-ladder-tooltip"
+                            tooltip={blocks.pickup}
+                            active={Boolean(blocks.pickup) && isMyTurn && room.phase === 'playing'}
+                            tone="amber"
+                            title={blocks.pickup ?? 'Pick up collapsed portable ladder from the Fire Engine (0 AP)'}
+                            className="shrink-0"
+                          >
+                            <button
+                              type="button"
+                              disabled={!isMyTurn || room.phase !== 'playing' || Boolean(blocks.pickup)}
+                              onClick={() => handleAction({ type: 'PICKUP_LADDER' })}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-amber-300/70 bg-amber-500/20 px-3 font-display text-xs font-bold uppercase tracking-wider text-amber-100 transition-colors hover:bg-amber-500/30 whitespace-nowrap shrink-0 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <span>Pick Up Ladder</span>
+                              <span className="rounded bg-slate-950/70 px-1 py-px font-mono text-[10px] font-bold text-amber-200 tabular-nums">
+                                {availableLadders}/{MAX_PORTABLE_LADDERS}
+                              </span>
+                            </button>
+                          </TooltipWrapper>
+                        )}
+                        {activePlayer.carryingLadder && (
+                          <TooltipWrapper
+                            id="action-erect-ladder-tooltip"
+                            tooltip={blocks.erect}
+                            active={Boolean(blocks.erect) && isMyTurn && room.phase === 'playing'}
+                            tone="amber"
+                            title={blocks.erect ?? `Erect portable ladder here (${AP_COSTS.erectLadder} AP)`}
+                            className="shrink-0"
+                          >
+                            <button
+                              type="button"
+                              disabled={!isMyTurn || room.phase !== 'playing' || Boolean(blocks.erect)}
+                              onClick={() => handleAction({ type: 'ERECT_LADDER' })}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-amber-300 bg-amber-400 px-3 font-display text-xs font-bold uppercase tracking-wider text-slate-950 transition-colors hover:bg-amber-300 whitespace-nowrap shrink-0 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <span>Erect Ladder</span>
+                              <ApPips
+                                filled={AP_COSTS.erectLadder}
+                                tone="dark"
+                                size="xs"
+                                label={`Cost: ${AP_COSTS.erectLadder} AP`}
+                                className="ml-0.5"
+                              />
+                            </button>
+                          </TooltipWrapper>
+                        )}
+                        {onGroundLadder && (
+                          <TooltipWrapper
+                            id="action-collapse-ladder-tooltip"
+                            tooltip={blocks.collapse}
+                            active={Boolean(blocks.collapse) && isMyTurn && room.phase === 'playing'}
+                            tone="amber"
+                            title={blocks.collapse ?? `Collapse portable ladder (${AP_COSTS.collapseLadder} AP)`}
+                            className="shrink-0"
+                          >
+                            <button
+                              type="button"
+                              disabled={!isMyTurn || room.phase !== 'playing' || Boolean(blocks.collapse)}
+                              onClick={() => handleAction({ type: 'COLLAPSE_LADDER' })}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-amber-400/60 bg-amber-500/20 px-3 font-display text-xs font-bold uppercase tracking-wider text-amber-100 transition-colors hover:bg-amber-500/30 whitespace-nowrap shrink-0 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <span>Collapse Ladder</span>
+                              <ApPips
+                                filled={AP_COSTS.collapseLadder}
+                                tone="amber"
+                                size="xs"
+                                label={`Cost: ${AP_COSTS.collapseLadder} AP`}
+                                className="ml-0.5"
+                              />
+                            </button>
+                          </TooltipWrapper>
+                        )}
+                      </>
+                    )
+                  })()}
                 </div>
 
                 <div className="flex items-center gap-2 sm:ml-auto">
@@ -2824,7 +3110,14 @@ export default function GamePage({ mode }: GamePageProps) {
                   <button
                     type="button"
                     disabled={!isMyTurn || room.phase !== 'playing' || Boolean(pendingVehicle) || isStepping}
-                    onClick={() => handleAction({ type: 'END_TURN' })}
+                    onClick={() => {
+                      setEndTurnArmed(false)
+                      if (endTurnTimerRef.current !== null) {
+                        window.clearTimeout(endTurnTimerRef.current)
+                        endTurnTimerRef.current = null
+                      }
+                      handleAction({ type: 'END_TURN', expectedTurnNumber: room.turnNumber })
+                    }}
                     title={
                       isStepping
                         ? 'Skip playback to end your turn'
@@ -2832,12 +3125,18 @@ export default function GamePage({ mode }: GamePageProps) {
                           ? 'Place the Fire Engine first'
                           : pendingVehicle === 'ambulance'
                             ? 'Place the Ambulance first'
-                            : 'End turn (Key: E)'
+                            : endTurnArmed
+                              ? 'Press E again to end turn with unspent AP'
+                              : 'End turn (Key: E)'
                     }
-                    className="cmd-hazard-endturn inline-flex h-9 items-center gap-2 rounded-md border border-[#F59E0B]/80 px-4 font-display text-sm font-bold uppercase tracking-wider text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.35)] transition-transform duration-150 hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-700 disabled:bg-none disabled:border-slate-600 disabled:text-slate-400 disabled:shadow-none whitespace-nowrap shrink-0"
+                    className={`cmd-hazard-endturn inline-flex h-9 items-center gap-2 rounded-md border px-4 font-display text-sm font-bold uppercase tracking-wider text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.35)] transition-transform duration-150 hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-700 disabled:bg-none disabled:border-slate-600 disabled:text-slate-400 disabled:shadow-none whitespace-nowrap shrink-0 ${
+                      endTurnArmed
+                        ? 'border-white ring-2 ring-[#F59E0B] ring-offset-2 ring-offset-[#161B22]'
+                        : 'border-[#F59E0B]/80'
+                    }`}
                   >
                     <SkipForward className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    End Turn
+                    {endTurnArmed ? 'Confirm?' : 'End Turn'}
                     <kbd className="rounded border border-slate-950/35 bg-slate-950/15 px-1 font-mono text-[10px] text-slate-950">
                       E
                     </kbd>
@@ -3155,6 +3454,37 @@ export default function GamePage({ mode }: GamePageProps) {
                           <li className="flex items-center gap-2.5">
                             <span className="h-2.5 w-4 shrink-0 rounded-[2px] border border-cyan-200 bg-indigo-700" aria-hidden="true" />
                             <span>Elevator door (2 AP)</span>
+                          </li>
+                        </>
+                      )}
+                      {isTwoStory && (
+                        <>
+                          <li className="flex items-center gap-2.5">
+                            <span
+                              className="h-2.5 w-4 shrink-0 rounded-[2px] border border-sky-200"
+                              style={{
+                                backgroundImage:
+                                  'repeating-linear-gradient(135deg, #38bdf8 0px, #38bdf8 2.5px, #1d4ed8 2.5px, #1d4ed8 5px)',
+                              }}
+                              aria-hidden="true"
+                            />
+                            <span>Window (1 AP open, 1-hit wall)</span>
+                          </li>
+                          <li className="flex items-center gap-2.5">
+                            <span className="h-2.5 w-4 shrink-0 rounded-[2px] border border-cyan-600 bg-cyan-200" aria-hidden="true" />
+                            <span>Light wall (1-hit)</span>
+                          </li>
+                          <li className="flex items-center gap-2.5">
+                            <span className="shrink-0 rounded border border-amber-300/75 bg-[#0F1319] px-1 font-mono text-[10px] font-bold text-amber-200" aria-hidden="true">
+                              ↑↓
+                            </span>
+                            <span>Staircase (links both floors)</span>
+                          </li>
+                          <li className="flex items-center gap-2.5">
+                            <span className="shrink-0 rounded border border-amber-200 bg-amber-400 px-1 font-mono text-[10px] font-black text-slate-950" aria-hidden="true">
+                              Ldr
+                            </span>
+                            <span>Portable ladder (2 AP erect, 1/2 AP climb)</span>
                           </li>
                         </>
                       )}

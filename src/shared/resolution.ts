@@ -56,10 +56,12 @@ export function captureResolutionSnapshot(state: RoomState): ResolutionStepSnaps
       carriedVictimId: p.carriedVictimId,
       ledVictimId: p.ledVictimId ?? null,
       carriedHazmat: Boolean(p.carriedHazmat),
+      carryingLadder: Boolean(p.carryingLadder),
       inLobby: Boolean(p.inLobby),
       knockedDown: Boolean(p.knockedDown),
     })),
     destroyedElevators: (state.destroyedElevators ?? []).slice(),
+    ladders: (state.ladders ?? []).slice(),
   }
 }
 
@@ -96,6 +98,7 @@ export function applyResolutionSnapshot(
       carriedVictimId: sp.carriedVictimId,
       ledVictimId: sp.ledVictimId,
       carriedHazmat: sp.carriedHazmat,
+      carryingLadder: sp.carryingLadder ?? Boolean(p.carryingLadder),
       inLobby: sp.inLobby,
       knockedDown: sp.knockedDown,
     }
@@ -111,6 +114,7 @@ export function applyResolutionSnapshot(
     victims,
     players,
     destroyedElevators: snapshot.destroyedElevators,
+    ladders: snapshot.ladders ? snapshot.ladders.slice() : (baseRoom.ladders ?? []).slice(),
   }
 }
 

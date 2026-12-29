@@ -37,15 +37,27 @@ const FILLED_CLASSES: Record<ApPipsTone, string> = {
 }
 
 const EMPTY_CLASSES: Record<ApPipsTone, string> = {
-  amber: 'border border-slate-500/75 bg-transparent',
-  amberMuted: 'border border-slate-500/65 bg-transparent',
-  cyan: 'border border-cyan-400/55 bg-transparent',
-  cyanMuted: 'border border-cyan-500/45 bg-transparent',
-  emerald: 'border border-emerald-400/55 bg-transparent',
-  emeraldMuted: 'border border-emerald-500/45 bg-transparent',
-  violet: 'border border-violet-400/55 bg-transparent',
-  violetMuted: 'border border-violet-500/45 bg-transparent',
-  dark: 'border border-[#0E1116]/50 bg-transparent',
+  amber: 'border border-slate-400/75 bg-[#0F1319]',
+  amberMuted: 'border border-slate-400/60 bg-[#0F1319]',
+  cyan: 'border border-cyan-300/65 bg-[#0F1319]',
+  cyanMuted: 'border border-cyan-400/55 bg-[#0F1319]',
+  emerald: 'border border-emerald-300/65 bg-[#0F1319]',
+  emeraldMuted: 'border border-emerald-400/55 bg-[#0F1319]',
+  violet: 'border border-violet-300/65 bg-[#0F1319]',
+  violetMuted: 'border border-violet-400/55 bg-[#0F1319]',
+  dark: 'border border-[#0E1116]/60 bg-transparent',
+}
+
+const SHAPE_CLASSES: Record<ApPipsTone, string> = {
+  amber: 'rounded-full',
+  amberMuted: 'rounded-full',
+  cyan: 'rounded-[1px] rotate-45 scale-[0.86]',
+  cyanMuted: 'rounded-[1px] rotate-45 scale-[0.86]',
+  emerald: 'rounded-[2px]',
+  emeraldMuted: 'rounded-[2px]',
+  violet: 'rounded-sm scale-x-110',
+  violetMuted: 'rounded-sm scale-x-110',
+  dark: 'rounded-full',
 }
 
 export default function ApPips({
@@ -62,6 +74,7 @@ export default function ApPips({
   const dotSize = size === 'xs' ? 'h-1.5 w-1.5' : 'h-2 w-2'
   const filledClass = FILLED_CLASSES[tone]
   const emptyClass = EMPTY_CLASSES[tone]
+  const shapeClass = SHAPE_CLASSES[tone]
 
   return (
     <span
@@ -74,7 +87,7 @@ export default function ApPips({
         <span
           key={i}
           aria-hidden="true"
-          className={`shrink-0 rounded-full ${dotSize} ${i < safeFilled ? filledClass : emptyClass}`}
+          className={`shrink-0 ${shapeClass} ${dotSize} ${i < safeFilled ? filledClass : emptyClass}`}
         />
       ))}
     </span>

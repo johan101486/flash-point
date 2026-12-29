@@ -5,14 +5,18 @@ import {
   getAmbulanceSpotsForMap,
   getDriveApCost,
   getEngineSpotsForMap,
+  getStaircasePair,
   getVehicleTrackDistance,
   INITIAL_FIRE_CELLS,
   LOSE_DAMAGE,
   LOSE_LOST,
   mapDiceToQuadrantTarget,
   MAX_EVENT_LOG,
+  MAX_PORTABLE_LADDERS,
   MAX_SAVED_AP,
   TOTAL_THREAT_MARKERS,
+  TWO_STORY_FLOOR_SIZE,
+  TWO_STORY_SIZE,
   WIN_RESCUED,
 } from './constants'
 import {
@@ -24,9 +28,13 @@ import {
   countWallDamage,
   createInitialRoomState,
   findClosestAmbulance,
+  formatCellCoords,
+  getAvailablePortableLadders,
   getCellActionPreview,
+  getDeckGunBlockReason,
   getDeckGunSplashCells,
   getExtinguishBudget,
+  getInteriorCells,
   getMoveApCost,
   getMoveBudget,
   getPendingVehiclePlacement,
@@ -1201,14 +1209,12 @@ describe('turn history event log', () => {
     expect(cmdEntry.actorName).toBe('Cap')
     expect(cmdEntry.text).toMatch(/\(1,4\).*\(1,5\)/)
 
-    // UNDO_ACTION preserves prior log history and appends an undo entry
-    const logLenBeforeUndo = cmdMove.state.eventLog.length
+    // UNDO_ACTION cleanly restores prior eventLog without leaving phantom undo entries
+    const logLenBeforeCmdMove = picked.state.eventLog.length
     const undone = applyGameAction(cmdMove.state, { type: 'UNDO_ACTION' }, 'p1')
     expect(undone.error).toBeNull()
-    expect(undone.state.eventLog.length).toBe(logLenBeforeUndo + 1)
-    expect(undone.state.eventLog[0].category).toBe('team')
-    expect(undone.state.eventLog[0].text).toMatch(/undid/i)
-    expect(undone.state.eventLog[1].id).toBe(cmdEntry.id)
+    expect(undone.state.eventLog.length).toBe(logLenBeforeCmdMove)
+    expect(undone.state.eventLog.some((e) => e.id === cmdEntry.id)).toBe(false)
 
     // END_TURN logs end-of-turn and hazard entries under the turn that just ended (3), then increments turnNumber to 4
     const ended = applyGameAction(undone.state, { type: 'END_TURN' }, 'p1', () => 0.001)
@@ -2406,4 +2412,335 @@ describe('game sessions compaction, summaries, and multiplayer restore', () => {
   })
 })
 
+describe('2nd Story expansion (Villa & Hotel)', () => {
+  function makeTwoStoryState(
+    mapId: 'villa' | 'hotel',
+    ruleset: 'family' | 'experienced' = 'experienced',
+    rng: () => number = () => 0.25,
+    players: Player[] = [makePlayer('p1', 'Alex', { role: 'generalist' })],
+  ): RoomState {
+    const state = createInitialRoomState(
+      `2s-${mapId}-${ruleset}`,
+      `2nd Story ${mapId}`,
+      'solo',
+      players,
+      rng,
+      mapId,
+      ruleset,
+      'recruit',
+      ruleset === 'experienced' ? { engineSpot: 'eng_tl', ambulanceSpot: 'amb_top' } : undefined,
+      [],
+    )
+    state.phase = 'playing'
+    return state
+  }
+
+  it('uses 6x8 two-floor geometry (96 total, 48 interior), verified parking bays, and 2 AP Drive anywhere', () => {
+    for (const mapId of ['villa', 'hotel'] as const) {
+      const interior = getInteriorCells(mapId)
+      expect(interior.length).toBe(48)
+      expect(interior.filter((c) => c < TWO_STORY_FLOOR_SIZE).length).toBe(24)
+      expect(interior.filter((c) => c >= TWO_STORY_FLOOR_SIZE && c < TWO_STORY_SIZE).length).toBe(24)
+      expect(isInsideBuilding(9, mapId)).toBe(true)
+      expect(isInsideBuilding(57, mapId)).toBe(true)
+      expect(isOutsideBuilding(0, mapId)).toBe(true)
+      expect(isOutsideBuilding(48, mapId)).toBe(true)
+
+      const eng = getEngineSpotsForMap(mapId)
+      const amb = getAmbulanceSpotsForMap(mapId)
+      expect(eng.map((s) => ({ id: s.id, cells: s.cells }))).toEqual([
+        { id: 'eng_tl', cells: [8, 16] },
+        { id: 'eng_tr', cells: [4, 5] },
+      ])
+      expect(amb.map((s) => ({ id: s.id, cells: s.cells }))).toEqual([
+        { id: 'amb_top', cells: [2, 3] },
+        { id: 'amb_right', cells: [6, 7] },
+        { id: 'amb_left', cells: [24, 32] },
+      ])
+      expect(getDriveApCost(getVehicleTrackDistance('engine', 'eng_tl', 'eng_tr', mapId))).toBe(2)
+      expect(getDriveApCost(getVehicleTrackDistance('ambulance', 'amb_top', 'amb_left', mapId))).toBe(2)
+      expect(getDriveApCost(getVehicleTrackDistance('ambulance', 'amb_right', 'amb_left', mapId))).toBe(2)
+    }
+  })
+
+  it('links staircases across floors and resolves 5-way explosions (plus overflow out open side)', () => {
+    // Villa: 18 (open east to 19) <-> 65 (open south to 73)
+    expect(getStaircasePair('villa', 18)).toBe(65)
+    expect(isAdjacent(18, 65, 'villa')).toBe(true)
+    expect(getStaircasePair('hotel', 37)).toBe(84)
+    expect(isAdjacent(37, 84, 'hotel')).toBe(true)
+
+    const villa = makeTwoStoryState('villa')
+    villa.hazards = { 18: 'fire' }
+    // Ensure surrounding walls are intact before blast
+    villa.boundaries[boundaryKey(10, 18)].status = 0
+    villa.boundaries[boundaryKey(17, 18)].status = 0
+    villa.boundaries[boundaryKey(18, 26)].status = 0
+
+    resolveExplosion(villa, 18)
+    expect(villa.boundaries[boundaryKey(10, 18)].status).toBe(1) // north wall damaged
+    expect(villa.boundaries[boundaryKey(17, 18)].status).toBe(1) // west wall damaged
+    expect(villa.boundaries[boundaryKey(18, 26)].status).toBe(1) // south wall damaged
+    expect(villa.hazards[19]).toBe('fire') // east open side ignited
+    expect(villa.hazards[65]).toBe('fire') // paired upper stair ignited
+
+    // Second explosion on 18 when paired stair 65 is already burning exits 65's open south direction (73)
+    resolveExplosion(villa, 18)
+    expect(villa.hazards[73]).toBe('fire')
+  })
+
+  it('routes shockwave entering a burning staircase along the path of least resistance', () => {
+    const villa = makeTwoStoryState('villa')
+    villa.hazards = { 19: 'fire', 18: 'fire' }
+    // Case A: behind wall (17,18) is intact -> shockwave climbs to upper stair 65
+    villa.boundaries[boundaryKey(17, 18)].status = 0
+    resolveExplosion(villa, 19)
+    expect(villa.hazards[65]).toBe('fire')
+    expect(villa.hazards[17]).toBeUndefined()
+
+    // Case B: behind wall (17,18) is destroyed -> shockwave stays on Ground Floor into 17
+    const villa2 = makeTwoStoryState('villa')
+    villa2.hazards = { 19: 'fire', 18: 'fire' }
+    villa2.boundaries[boundaryKey(17, 18)].status = 2
+    resolveExplosion(villa2, 19)
+    expect(villa2.hazards[17]).toBe('fire')
+    expect(villa2.hazards[65]).toBeUndefined()
+  })
+
+  it('opens/closes windows for 1 AP and destroys window walls in 1 hit even when open', () => {
+    const villa = makeTwoStoryState('villa')
+    const winKey = Object.keys(villa.boundaries).find((k) => villa.boundaries[k].isWindow)
+    expect(winKey).toBeTruthy()
+    const bnd = villa.boundaries[winKey!]
+    expect(bnd.status).toBe(0)
+
+    villa.players[0].location = bnd.a
+    villa.players[0].ap = 4
+    const opened = applyGameAction(villa, { type: 'TOGGLE_DOOR', key: winKey! }, 'p1')
+    expect(opened.error).toBeNull()
+    expect(opened.state.boundaries[winKey!].status).toBe(1)
+    expect(opened.state.players[0].ap).toBe(3)
+
+    // Blast originating on inside cell next to the open window destroys it in 1 hit
+    const dmgBefore = countWallDamage(opened.state)
+    const originCell = isInsideBuilding(bnd.a, 'villa') ? bnd.a : bnd.b
+    opened.state.hazards = { [originCell]: 'fire' }
+    resolveExplosion(opened.state, originCell)
+    expect(opened.state.boundaries[winKey!].status).toBe(2)
+    expect(countWallDamage(opened.state)).toBeGreaterThan(dmgBefore)
+  })
+
+  it('enforces full portable ladder lifecycle including carry blocks, climb costs, occupancy, drop blocks, and auto-collapse', () => {
+    const state = makeTwoStoryState('villa', 'experienced', () => 0.25, [
+      makePlayer('p1', 'Alex', { role: 'generalist' }),
+      makePlayer('p2', 'Bo', { role: 'generalist' }),
+    ])
+    state.players[0].location = 8
+    state.players[0].ap = 6
+    state.players[1].location = 16
+    state.players[1].ap = 6
+    state.hazards = {}
+    expect(getAvailablePortableLadders(state)).toBe(MAX_PORTABLE_LADDERS)
+
+    // 0 AP pickup at Fire Engine bay
+    const picked = applyGameAction(state, { type: 'PICKUP_LADDER' }, 'p1')
+    expect(picked.error).toBeNull()
+    expect(picked.state.players[0].carryingLadder).toBe(true)
+    expect(picked.state.players[0].ap).toBe(6)
+    expect(getAvailablePortableLadders(picked.state)).toBe(3)
+
+    // Carrying ladder blocks picking up a victim or hazmat
+    picked.state.victims.push({
+      id: 901,
+      kind: 'man1',
+      status: 'revealed',
+      location: 8,
+      carriedBy: null,
+      ledBy: null,
+      treated: false,
+    })
+    expect(applyGameAction(picked.state, { type: 'TOGGLE_CARRY_VICTIM', victimId: 901 }, 'p1').error).toBeTruthy()
+    picked.state.hazmatCells.push(8)
+    expect(applyGameAction(picked.state, { type: 'TOGGLE_CARRY_HAZMAT' }, 'p1').error).toBeTruthy()
+
+    // 2 AP erect on Ground Floor exterior cell 8 -> upper segment at 56 (8 + 48)
+    const erected = applyGameAction(picked.state, { type: 'ERECT_LADDER' }, 'p1')
+    expect(erected.error).toBeNull()
+    expect(erected.state.players[0].carryingLadder).toBe(false)
+    expect(erected.state.players[0].ap).toBe(4)
+    expect(erected.state.ladders).toEqual([8])
+
+    // Empty climb costs 1 AP
+    const climbed = applyGameAction(erected.state, { type: 'MOVE_PLAYER', location: 56 }, 'p1')
+    expect(climbed.error).toBeNull()
+    expect(climbed.state.players[0].location).toBe(56)
+    expect(climbed.state.players[0].ap).toBe(3)
+
+    // Max 1 firefighter on upper segment
+    climbed.state.players[1].location = 8
+    climbed.state.currentPlayerIndex = 1
+    expect(applyGameAction(climbed.state, { type: 'MOVE_PLAYER', location: 56 }, 'p2').error).toBeTruthy()
+
+    // Climb carrying a treated victim costs 2 AP (even though leading normally costs 1 AP)
+    climbed.state.players[0].location = 8
+    climbed.state.players[0].ap = 4
+    climbed.state.currentPlayerIndex = 0
+    climbed.state.victims.push({
+      id: 902,
+      kind: 'woman1',
+      status: 'revealed',
+      location: 8,
+      carriedBy: null,
+      ledBy: 'p1',
+      treated: true,
+    })
+    climbed.state.players[0].ledVictimId = 902
+    const carriedClimb = applyGameAction(climbed.state, { type: 'MOVE_PLAYER', location: 56 }, 'p1')
+    expect(carriedClimb.error).toBeNull()
+    expect(carriedClimb.state.players[0].ap).toBe(2)
+
+    // Cannot drop victim on Upper segment / 2nd floor exterior
+    carriedClimb.state.players[0].ledVictimId = null
+    carriedClimb.state.players[0].carriedVictimId = 902
+    const vic = carriedClimb.state.victims.find((v) => v.id === 902)!
+    vic.ledBy = null
+    vic.carriedBy = 'p1'
+    vic.location = 56
+    expect(applyGameAction(carriedClimb.state, { type: 'TOGGLE_CARRY_VICTIM', victimId: 902 }, 'p1').error).toBeTruthy()
+
+    // Collapse for 1 AP once clear
+    carriedClimb.state.players[0].carriedVictimId = null
+    carriedClimb.state.players[0].location = 8
+    carriedClimb.state.players[0].ap = 4
+    carriedClimb.state.players[1].location = 16
+    vic.carriedBy = null
+    vic.location = 19
+    const collapsed = applyGameAction(carriedClimb.state, { type: 'COLLAPSE_LADDER' }, 'p1')
+    expect(collapsed.error).toBeNull()
+    expect(collapsed.state.ladders).toEqual([])
+    expect(collapsed.state.players[0].carryingLadder).toBe(true)
+    expect(collapsed.state.players[0].ap).toBe(3)
+
+    // Auto-collapse when fire spreads to ladder segment
+    const reErected = applyGameAction(collapsed.state, { type: 'ERECT_LADDER' }, 'p1')
+    expect(reErected.state.ladders).toEqual([8])
+    reErected.state.hazards = { 8: 'smoke', 9: 'fire' }
+    reErected.state.boundaries[boundaryKey(8, 9)].status = 2
+    resolveFlashover(reErected.state)
+    expect(reErected.state.hazards[8]).toBe('fire')
+    expect(reErected.state.ladders).toEqual([])
+  })
+
+  it('flips only the red die for Deck Gun on 2nd Story and blocks shots when a firefighter is on either floor', () => {
+    // eng_tl -> Q0 (cols 1-3, rows 1-4): red die 5 (col 5 > 3) flips to 2; black die 5 (row 5, 2nd floor) NEVER flips
+    const mapped = mapDiceToQuadrantTarget(5, 5, 0, 'villa')
+    expect(mapped.redFlipped).toBe(true)
+    expect(mapped.targetCol).toBe(2)
+    expect(mapped.blackFlipped).toBe(false)
+    expect(mapped.targetRow).toBe(5)
+
+    // Block Deck Gun if firefighter is on 2nd Floor inside the target half
+    const villa = makeTwoStoryState('villa')
+    villa.vehicles.engineSpot = 'eng_tl' // half 0 = cols 1..3
+    villa.players[0].location = 57 // A2 r1c1 (2nd floor, inside left half!)
+    villa.players[0].ap = 4
+    expect(getDeckGunBlockReason(villa, villa.players[0])).toBeTruthy()
+  })
+
+  it('applies 2nd Story Family setup (0 wall damage, max 2 POIs/floor) and Experienced setup (fire on both floors, max 2 POIs/floor)', () => {
+    let seed = 17
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0
+      return seed / 0x100000000
+    }
+    const fam = makeTwoStoryState('villa', 'family', rng)
+    expect(countWallDamage(fam)).toBe(0)
+    const famPois = fam.victims.filter((v) => v.status === 'unrevealed')
+    expect(famPois.length).toBe(3)
+    expect(famPois.filter((v) => v.location! < TWO_STORY_FLOOR_SIZE).length).toBeLessThanOrEqual(2)
+    expect(famPois.filter((v) => v.location! >= TWO_STORY_FLOOR_SIZE).length).toBeLessThanOrEqual(2)
+
+    const exp = makeTwoStoryState('hotel', 'experienced', rng)
+    const fireCells = Object.entries(exp.hazards)
+      .filter(([, kind]) => kind === 'fire')
+      .map(([cell]) => Number(cell))
+    expect(fireCells.some((c) => c < TWO_STORY_FLOOR_SIZE)).toBe(true)
+    expect(fireCells.some((c) => c >= TWO_STORY_FLOOR_SIZE)).toBe(true)
+    const expPois = exp.victims.filter((v) => v.status === 'unrevealed')
+    expect(expPois.filter((v) => v.location! < TWO_STORY_FLOOR_SIZE).length).toBeLessThanOrEqual(2)
+    expect(expPois.filter((v) => v.location! >= TWO_STORY_FLOOR_SIZE).length).toBeLessThanOrEqual(2)
+  })
+})
+
+describe('audit hardening regressions', () => {
+  it('formats 2nd Story coordinates with floor board code (A1/A2/B1/B2)', () => {
+    expect(formatCellCoords(9, 'villa')).toBe('A1 Row 1, Col 1')
+    expect(formatCellCoords(57, 'villa')).toBe('A2 Row 5, Col 1')
+    expect(formatCellCoords(9, 'hotel')).toBe('B1 Row 1, Col 1')
+    expect(formatCellCoords(57, 'hotel')).toBe('B2 Row 5, Col 1')
+    expect(formatCellCoords(11, 'classic')).toBe('Row 1, Col 1')
+  })
+
+  it('restores eventLog cleanly on UNDO_ACTION without leaving phantom entries', () => {
+    const state = makePlayingState([makePlayer('p1', 'Alex')])
+    state.players[0].location = 1
+    state.players[0].ap = 4
+    state.boundaries = {}
+    state.hazards = {}
+    const logLenBefore = state.eventLog.length
+
+    const moved = applyGameAction(state, { type: 'MOVE_PLAYER', location: 2 }, 'p1')
+    expect(moved.error).toBeNull()
+    expect(moved.state.eventLog.length).toBeGreaterThan(logLenBefore)
+
+    const undone = applyGameAction(moved.state, { type: 'UNDO_ACTION' }, 'p1')
+    expect(undone.error).toBeNull()
+    expect(undone.state.players[0].location).toBe(1)
+    expect(undone.state.eventLog.length).toBe(logLenBefore)
+  })
+
+  it('ignores duplicate END_TURN idempotently when expectedTurnNumber does not match current turn', () => {
+    const state = makePlayingState([makePlayer('p1', 'Alex')])
+    state.players[0].location = 1
+    state.turnNumber = 2
+
+    const stale = applyGameAction(state, { type: 'END_TURN', expectedTurnNumber: 1 }, 'p1', () => 0.99)
+    expect(stale.error).toBeNull()
+    expect(stale.state.turnNumber).toBe(2)
+
+    const valid = applyGameAction(state, { type: 'END_TURN', expectedTurnNumber: 2 }, 'p1', () => 0.99)
+    expect(valid.error).toBeNull()
+    expect(valid.state.turnNumber).toBe(3)
+  })
+
+  it('sanitizes eventLog and chatMessages item-by-item on multiplayer room restore', () => {
+    const mp = createInitialRoomState('room-san', 'Sanitize Test', 'multiplayer', [
+      makePlayer('p-1', 'Alex', { connected: true }),
+    ])
+    const compact = compactRoomForStorage(mp)
+    const dirty = {
+      ...compact,
+      eventLog: [
+        'not-an-object',
+        { id: 'e1', text: '  Hello   World  ', severity: 'bogus', timestamp: 123, turnNumber: -5, apCost: 999 },
+      ],
+      chatMessages: [
+        null,
+        { id: 'c1', playerId: 'p-1', senderName: 'X'.repeat(80), avatar: 'javascript:alert(1)', text: 'Yo', timestamp: 456 },
+      ],
+    }
+
+    const restored = sanitizeRestoredMultiplayerRoom('room-san', dirty)
+    expect(restored).not.toBeNull()
+    expect(restored!.eventLog).toHaveLength(1)
+    expect(restored!.eventLog[0].text).toBe('Hello World')
+    expect(restored!.eventLog[0].severity).toBe('info')
+    expect(restored!.eventLog[0].turnNumber).toBe(0)
+    expect(restored!.eventLog[0].apCost).toBe(20)
+
+    expect(restored!.chatMessages).toHaveLength(1)
+    expect(restored!.chatMessages[0].senderName.length).toBeLessThanOrEqual(28)
+    expect(restored!.chatMessages[0].avatar.startsWith('/images/')).toBe(true)
+  })
+})
 

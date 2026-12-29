@@ -1,7 +1,7 @@
 export type GamePhase = 'waiting' | 'playing' | 'finished'
 export type GameMode = 'solo' | 'multiplayer'
 export type GameOutcome = 'won' | 'lost' | null
-export type MapId = 'classic' | 'beach' | 'brownstone' | 'highrise'
+export type MapId = 'classic' | 'beach' | 'brownstone' | 'highrise' | 'villa' | 'hotel'
 export type Ruleset = 'family' | 'experienced'
 export type Difficulty = 'recruit' | 'veteran' | 'heroic'
 export type FireEngineSpotId = 'eng_tl' | 'eng_tr' | 'eng_br' | 'eng_bl'
@@ -62,6 +62,7 @@ export interface Boundary {
   status: BoundaryStatus
   wallType?: WallGrade
   isElevatorDoor?: boolean
+  isWindow?: boolean
 }
 
 export interface Victim {
@@ -115,6 +116,7 @@ export interface Player {
   ledVictimId?: number | null
   carriedHazmat?: boolean
   inLobby?: boolean
+  carryingLadder?: boolean
   knockedDown?: boolean
   knockedDownTreated?: boolean
   connected: boolean
@@ -168,8 +170,10 @@ export interface UndoSnapshot {
   lastTurnEffects: TurnEffects
   lastExplosionCell: number | null
   destroyedElevators?: number[]
+  ladders?: number[]
   hazmatsRetrieved?: number
   clearedHotSpots?: number
+  eventLog?: EventEntry[]
 }
 
 export type ResolutionStepPhase =
@@ -219,10 +223,12 @@ export interface ResolutionStepSnapshot {
     carriedVictimId: number | null
     ledVictimId: number | null
     carriedHazmat: boolean
+    carryingLadder?: boolean
     inLobby: boolean
     knockedDown: boolean
   }>
   destroyedElevators: number[]
+  ladders?: number[]
 }
 
 export interface ResolutionStep {
@@ -279,6 +285,7 @@ export interface RoomState {
   undoStack: UndoSnapshot[]
   scenarios?: ScenarioId[]
   destroyedElevators?: number[]
+  ladders?: number[]
   hazmatsRetrieved?: number
   clearedHotSpots?: number
   setupSteps?: ResolutionSequence | null
@@ -327,9 +334,12 @@ export type GameAction =
   | { type: 'REPAIR_WALL'; key: string }
   | { type: 'LOBBY_TRANSIT'; location: number }
   | { type: 'LADDER_MOVE'; location: number }
+  | { type: 'PICKUP_LADDER' }
+  | { type: 'ERECT_LADDER' }
+  | { type: 'COLLAPSE_LADDER' }
   | { type: 'TREAT_PLAYER'; targetPlayerId: string }
   | { type: 'UNDO_ACTION' }
-  | { type: 'END_TURN' }
+  | { type: 'END_TURN'; expectedTurnNumber?: number }
 
 export interface ApplyActionResult {
   state: RoomState
@@ -370,7 +380,7 @@ export type ClientMessage =
       difficulty?: Difficulty
       scenarios?: ScenarioId[]
     }
-  | { type: 'room:join'; roomId: string; playerId?: string; playerName: string; avatar: string }
+  | { type: 'room:join'; roomId: string; playerId?: string; seatToken?: string; playerName: string; avatar: string }
   | { type: 'room:leave' }
   | { type: 'room:updateProfile'; playerName: string; avatar: string }
   | { type: 'room:setMap'; mapId: MapId }
@@ -384,7 +394,7 @@ export type ClientMessage =
 
 export type ServerMessage =
   | { type: 'lobby:update'; rooms: RoomSummary[] }
-  | { type: 'room:joined'; roomId: string; playerId: string; state: RoomState }
+  | { type: 'room:joined'; roomId: string; playerId: string; seatToken?: string; state: RoomState }
   | { type: 'room:state'; state: RoomState; soundCue?: SoundCue | null; resolutionSteps?: ResolutionSequence | null }
   | { type: 'chat:message'; message: ChatMessage; roomId: string }
   | { type: 'room:error'; message: string }

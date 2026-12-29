@@ -13,8 +13,34 @@ import {
 type JoinIntent = {
   roomId: string
   playerId?: string
+  seatToken?: string
   playerName: string
   avatar: string
+}
+
+const SEAT_STORAGE_PREFIX = 'hotspot.seat.v1.'
+const MAX_PENDING_MESSAGES = 8
+
+function readStoredSeat(roomId: string): { playerId: string; seatToken: string } | null {
+  try {
+    const raw = window.sessionStorage.getItem(`${SEAT_STORAGE_PREFIX}${roomId}`)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { playerId?: unknown; seatToken?: unknown }
+    if (typeof parsed.playerId === 'string' && typeof parsed.seatToken === 'string') {
+      return { playerId: parsed.playerId, seatToken: parsed.seatToken }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function writeStoredSeat(roomId: string, playerId: string, seatToken: string): void {
+  try {
+    window.sessionStorage.setItem(`${SEAT_STORAGE_PREFIX}${roomId}`, JSON.stringify({ playerId, seatToken }))
+  } catch {
+    // Ignore sessionStorage restrictions
+  }
 }
 
 class RealtimeClient {
@@ -123,6 +149,10 @@ class RealtimeClient {
       case 'room:joined':
         if (this.activeJoin && this.activeJoin.roomId === msg.roomId) {
           this.activeJoin.playerId = msg.playerId
+          if (msg.seatToken) {
+            this.activeJoin.seatToken = msg.seatToken
+            writeStoredSeat(msg.roomId, msg.playerId, msg.seatToken)
+          }
         }
         store.dispatch(joinedRoom({ playerId: msg.playerId, room: msg.state }))
         return
@@ -154,6 +184,9 @@ class RealtimeClient {
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       this.sendRaw(msg)
     } else {
+      if (this.pending.length >= MAX_PENDING_MESSAGES) {
+        this.pending.shift()
+      }
       this.pending.push(msg)
       this.connect()
     }
@@ -177,11 +210,15 @@ class RealtimeClient {
   }
 
   public joinRoom(roomId: string, playerName: string, avatar: string): void {
-    const existing = store.getState().hotspot.multiplayerRoom?.id === roomId
-      ? store.getState().hotspot.myPlayerId ?? undefined
-      : undefined
-    this.activeJoin = { roomId, playerId: existing, playerName, avatar }
-    this.send({ type: 'room:join', roomId, playerId: existing, playerName, avatar })
+    const stored = readStoredSeat(roomId)
+    const existing = stored?.playerId ?? (
+      store.getState().hotspot.multiplayerRoom?.id === roomId
+        ? store.getState().hotspot.myPlayerId ?? undefined
+        : undefined
+    )
+    const seatToken = stored?.seatToken
+    this.activeJoin = { roomId, playerId: existing, seatToken, playerName, avatar }
+    this.send({ type: 'room:join', roomId, playerId: existing, ...(seatToken ? { seatToken } : {}), playerName, avatar })
   }
 
   public leaveRoom(): void {
@@ -221,7 +258,12 @@ class RealtimeClient {
   }
 
   public sendGameAction(action: GameAction): void {
-    this.send({ type: 'game:action', action })
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      store.dispatch(pushToast({ text: 'Reconnecting — action not sent.', tone: 'error' }))
+      this.connect()
+      return
+    }
+    this.sendRaw({ type: 'game:action', action })
   }
 
   public sendChat(text: string): void {

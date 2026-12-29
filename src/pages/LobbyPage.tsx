@@ -253,8 +253,13 @@ export default function LobbyPage() {
           </form>
 
           <section className="rounded-xl border border-slate-800 bg-slate-900/60">
-            <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-slate-100">Active Rooms</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-5 py-3.5">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-100">Active Rooms</h2>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  Live rooms reset on server restart unless saved to Cloud Sessions.
+                </p>
+              </div>
               <span className="font-mono text-xs text-slate-400 tabular-nums">
                 {rooms.length} {rooms.length === 1 ? 'room' : 'rooms'}
               </span>

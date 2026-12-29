@@ -4,6 +4,12 @@
   --font-display: "Barlow Condensed", system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --color-cmd-obsidian: #0E1116;
+  --color-cmd-gunmetal: #161B22;
+  --color-cmd-inset: #0F1319;
+  --color-cmd-steel: #2A323D;
+  --color-cmd-amber: #F59E0B;
+  --color-cmd-red: #DC2626;
 }
 
 @layer base {
@@ -158,6 +164,17 @@
   animation: board-shake 0.38s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
+@keyframes illegal-click-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  22% { transform: translate3d(-4px, 0, 0); }
+  48% { transform: translate3d(4px, 0, 0); }
+  74% { transform: translate3d(-2px, 0, 0); }
+}
+
+.animate-illegal-shake {
+  animation: illegal-click-shake 0.22s ease-in-out both;
+}
+
 .animate-step-cell-pulse {
   animation: step-cell-pulse 0.95s ease-in-out infinite;
 }
@@ -289,6 +306,7 @@
   .animate-smoke-wisp,
   .animate-blast,
   .animate-board-shake,
+  .animate-illegal-shake,
   .animate-step-cell-pulse,
   .animate-phase-banner,
   .animate-dice-card-in,

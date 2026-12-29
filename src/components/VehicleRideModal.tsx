@@ -17,7 +17,7 @@ export interface PendingVehicleMove {
   spotLabel: string
   cost: number
   currentSpot: FireEngineSpotId | AmbulanceSpotId
-  cells: readonly [number, number]
+  cells: readonly number[]
 }
 
 interface VehicleRideModalProps {
